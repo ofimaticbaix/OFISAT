@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@theme {
+  /* ── Brand (orange warm) ─────────────────────── */
+  --color-brand-50:  #fff7ed;
+  --color-brand-100: #ffedd5;
+  --color-brand-200: #fed7aa;
+  --color-brand-400: #fb923c;
+  --color-brand-500: #f97316;
+  --color-brand-600: #ea580c;
+  --color-brand-700: #c2410c;
+  --color-brand-900: #7c2d12;
+
+  /* ── Cream surfaces ──────────────────────────── */
+  --color-cream:     #fefcf8;
+  --color-cream-2:   #fbf6ec;
+  --color-cream-3:   #f4ead7;
+  --color-surface:   #ffffff;
+  --color-border:    #f1e4cf;
+  --color-border-2:  #e8d6b7;
+
+  /* ── Text (stone family, warmer than slate) ─── */
+  --color-text:      #1c1917;
+  --color-text-soft: #44403c;
+  --color-text-mute: #a8a29e;
+
+  /* ── Status ──────────────────────────────────── */
+  --color-success: #65a30d;
+  --color-success-soft: #ecfccb;
+  --color-info: #0891b2;
+  --color-info-soft: #cffafe;
+  --color-warning: #d97706;
+  --color-warning-soft: #fef3c7;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fee2e2;
+  --color-purple: #7c3aed;
+  --color-purple-soft: #ede9fe;
+
+  /* ── Estados aviso ───────────────────────────── */
+  --color-aviso-pendiente: #a8a29e;
+  --color-aviso-asignado: #0891b2;
+  --color-aviso-en-curso: #d97706;
+  --color-aviso-completado: #65a30d;
+  --color-aviso-facturado: #7c3aed;
+  --color-aviso-cancelado: #a8a29e;
+
+  /* ── Typography ──────────────────────────────── */
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-text);
+    background-color: var(--color-cream);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3, h4, h5 {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  input, select, textarea, button {
+    font-family: inherit;
+  }
+
+  ::selection {
+    background: var(--color-brand-100);
+    color: var(--color-brand-900);
+  }
+}
+
+@layer utilities {
+  /* Tarjetas con sombra cálida muy sutil */
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 1rem;
+    box-shadow: 0 1px 2px rgba(31, 22, 0, 0.04), 0 4px 10px -4px rgba(31, 22, 0, 0.04);
+  }
+
+  .card-soft {
+    background: var(--color-cream-2);
+    border: 1px solid var(--color-border);
+    border-radius: 1rem;
+  }
+
+  /* Decoración orgánica para hero/CTAs */
+  .warm-gradient {
+    background: linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%);
+  }
+
+  .brand-gradient {
+    background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  }
+
+  /* Foco */
+  .focus-ring:focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+
+  /* Anim suave de entrada */
+  .fade-in {
+    animation: fadeIn 0.4s ease-out;
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
