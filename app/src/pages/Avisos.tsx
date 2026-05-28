@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, ClipboardList, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import EmptyState from '../components/ui/EmptyState';
+import ErrorState from '../components/ui/ErrorState';
 import {
   listAvisos,
   type AvisoWithRelations,
@@ -148,9 +150,11 @@ const Avisos = () => {
       <AvisoFiltros value={filtros} tecnicos={tecnicos} onChange={setFiltros} />
 
       {error && (
-        <div className="rounded-xl bg-[var(--color-danger-soft)] text-[var(--color-danger)] px-4 py-3 text-sm">
-          {error}
-        </div>
+        <ErrorState
+          title="No se pudieron cargar los avisos"
+          message={error}
+          onRetry={() => void load()}
+        />
       )}
 
       {/* Desktop table */}
@@ -174,7 +178,13 @@ const Avisos = () => {
             {!loading && rows.length === 0 && (
               <tr>
                 <td colSpan={7}>
-                  <EmptyState />
+                  <EmptyState
+                    icon={ClipboardList}
+                    title="Sin avisos por aquí"
+                    description="Cuando crees tu primer aviso aparecerá listado en esta tabla. Usa el botón «Nuevo aviso» arriba para empezar."
+                    action={{ label: 'Nuevo aviso', onClick: () => setFormOpen(true) }}
+                    wrap={false}
+                  />
                 </td>
               </tr>
             )}
@@ -218,7 +228,14 @@ const Avisos = () => {
       {/* Mobile cards */}
       <div className="md:hidden space-y-3">
         {loading && rows.length === 0 && <SkeletonCards />}
-        {!loading && rows.length === 0 && <EmptyState />}
+        {!loading && rows.length === 0 && (
+          <EmptyState
+            icon={ClipboardList}
+            title="Sin avisos por aquí"
+            description="Cuando crees tu primer aviso aparecerá listado. Usa el botón «Nuevo aviso» arriba para empezar."
+            action={{ label: 'Nuevo aviso', onClick: () => setFormOpen(true) }}
+          />
+        )}
         {rows.map((a) => (
           <Link
             key={a.id}
@@ -317,17 +334,5 @@ const SkeletonCards = () => (
   </>
 );
 
-const EmptyState = () => (
-  <div className="text-center py-16 px-6">
-    <div className="w-14 h-14 mx-auto rounded-2xl bg-[var(--color-brand-50)] text-[var(--color-brand-600)] grid place-items-center mb-4">
-      <ClipboardList className="w-6 h-6" />
-    </div>
-    <h3 className="font-bold text-lg">Sin avisos por aquí</h3>
-    <p className="text-sm text-[var(--color-text-soft)] max-w-md mx-auto mt-1">
-      Cuando crees tu primer aviso aparecerá listado en esta tabla. Usa el botón
-      &laquo;Nuevo aviso&raquo; arriba para empezar.
-    </p>
-  </div>
-);
 
 export default Avisos;

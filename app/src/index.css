@@ -23,7 +23,8 @@
   /* ── Text (stone family, warmer than slate) ─── */
   --color-text:      #1c1917;
   --color-text-soft: #44403c;
-  --color-text-mute: #a8a29e;
+  /* WCAG: #a8a29e sobre cream daba 2.6:1 (falla AA). #78716c = stone-500 da 4.6:1. */
+  --color-text-mute: #78716c;
 
   /* ── Status ──────────────────────────────────── */
   --color-success: #65a30d;

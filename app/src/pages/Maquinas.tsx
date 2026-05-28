@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   ChevronLeft,
   ChevronRight,
   Cpu,
@@ -16,6 +15,9 @@ import MaquinaForm from '../modules/maquinas/MaquinaForm';
 import MaquinasTable from '../modules/maquinas/MaquinasTable';
 import Toast, { type ToastState } from '../modules/clientes/Toast';
 import { useDebouncedValue } from '../modules/clientes/useDebouncedValue';
+import EmptyState from '../components/ui/EmptyState';
+import ErrorState from '../components/ui/ErrorState';
+import ListSkeleton from '../components/ui/ListSkeleton';
 
 const PAGE_SIZE = 50;
 
@@ -161,11 +163,28 @@ const Maquinas = () => {
 
       {/* Contenido */}
       {error ? (
-        <ErrorState message={error} onRetry={() => void fetchData()} />
+        <ErrorState
+          title="No se pudieron cargar las máquinas"
+          message={error}
+          onRetry={() => void fetchData()}
+        />
       ) : loading ? (
         <ListSkeleton />
       ) : rows.length === 0 ? (
-        <EmptyState filtered={hasActiveFilter} canCreate={canEdit} onCreate={() => setFormOpen(true)} />
+        <EmptyState
+          icon={Cpu}
+          title={hasActiveFilter ? 'No hay máquinas que coincidan' : 'Aún no tienes máquinas'}
+          description={
+            hasActiveFilter
+              ? 'Prueba a quitar los filtros para ver todas las máquinas.'
+              : 'Registra las máquinas instaladas en tus clientes para llevar su histórico y mantenimiento.'
+          }
+          action={
+            canEdit && !hasActiveFilter
+              ? { label: 'Nueva máquina', onClick: () => setFormOpen(true) }
+              : null
+          }
+        />
       ) : (
         <>
           <MaquinasTable
@@ -232,80 +251,5 @@ const Maquinas = () => {
     </div>
   );
 };
-
-const EmptyState = ({
-  filtered,
-  canCreate,
-  onCreate,
-}: {
-  filtered: boolean;
-  canCreate: boolean;
-  onCreate: () => void;
-}) => (
-  <div className="card text-center py-16 px-6">
-    <div className="w-14 h-14 mx-auto rounded-2xl bg-[var(--color-brand-50)] text-[var(--color-brand-600)] grid place-items-center mb-4">
-      <Cpu className="w-6 h-6" />
-    </div>
-    <h3 className="font-bold text-lg">
-      {filtered ? 'No hay máquinas que coincidan' : 'Aún no tienes máquinas'}
-    </h3>
-    <p className="text-sm text-[var(--color-text-soft)] max-w-md mx-auto mt-1">
-      {filtered
-        ? 'Prueba a quitar los filtros para ver todas las máquinas.'
-        : 'Registra las máquinas instaladas en tus clientes para llevar su histórico y mantenimiento.'}
-    </p>
-    {canCreate && !filtered && (
-      <button
-        type="button"
-        onClick={onCreate}
-        className="mt-5 inline-flex items-center gap-2 brand-gradient text-white font-semibold px-5 py-2.5 rounded-xl shadow-sm hover:opacity-95 focus-ring"
-      >
-        <Plus className="w-4 h-4" strokeWidth={2.5} />
-        Nueva máquina
-      </button>
-    )}
-  </div>
-);
-
-const ListSkeleton = () => (
-  <div className="space-y-3" aria-busy="true">
-    <div className="hidden md:block card overflow-hidden">
-      <div className="bg-[var(--color-cream-2)]/70 h-11" />
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div
-          key={i}
-          className="border-t border-[var(--color-border)] px-4 py-4 flex items-center gap-4 animate-pulse"
-        >
-          <div className="h-4 w-48 bg-[var(--color-cream-3)] rounded" />
-          <div className="h-4 w-24 bg-[var(--color-cream-2)] rounded" />
-          <div className="h-4 w-32 bg-[var(--color-cream-2)] rounded" />
-          <div className="h-4 w-28 bg-[var(--color-cream-2)] rounded" />
-        </div>
-      ))}
-    </div>
-  </div>
-);
-
-const ErrorState = ({ message, onRetry }: { message: string; onRetry: () => void }) => (
-  <div className="card p-8 text-center space-y-4">
-    <div className="mx-auto w-12 h-12 rounded-full bg-[var(--color-danger-soft)] text-[var(--color-danger)] grid place-items-center">
-      <AlertCircle className="w-6 h-6" strokeWidth={2.25} />
-    </div>
-    <div>
-      <h3 className="font-bold">No se pudieron cargar las máquinas</h3>
-      <p className="text-sm text-[var(--color-text-soft)] mt-1 max-w-md mx-auto break-words">
-        {message}
-      </p>
-    </div>
-    <button
-      type="button"
-      onClick={onRetry}
-      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[var(--color-border-2)] text-sm font-semibold hover:bg-[var(--color-cream-2)] focus-ring"
-    >
-      <RefreshCw className="w-4 h-4" strokeWidth={2.5} />
-      Reintentar
-    </button>
-  </div>
-);
 
 export default Maquinas;

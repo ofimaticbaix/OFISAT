@@ -25,21 +25,22 @@ const MobileBottomNav = () => {
             key={to}
             to={to}
             className={({ isActive }) =>
-              `flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors ${
+              `flex flex-col items-center gap-1 py-3 min-h-[56px] text-[11px] font-semibold transition-colors ${
                 isActive
                   ? 'text-[var(--color-brand-700)]'
                   : 'text-[var(--color-text-mute)] hover:text-[var(--color-text-soft)]'
               }`
             }
+            aria-label={label}
           >
             {({ isActive }) => (
               <>
                 <div
-                  className={`p-1.5 rounded-lg transition-all ${
+                  className={`p-2.5 rounded-lg transition-all ${
                     isActive ? 'bg-[var(--color-brand-100)]' : ''
                   }`}
                 >
-                  <Icon className="w-[18px] h-[18px]" strokeWidth={2.25} />
+                  <Icon className="w-[20px] h-[20px]" strokeWidth={2.25} />
                 </div>
                 {label}
               </>

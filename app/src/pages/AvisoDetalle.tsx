@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -76,6 +76,9 @@ const AvisoDetalle = () => {
   const [transitioning, setTransitioning] = useState<AvisoEstado | null>(null);
   const [savingMeta, setSavingMeta] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const firstMenuItemRef = useRef<HTMLButtonElement>(null);
   const [asignarOpen, setAsignarOpen] = useState(false);
   const [asignarSec, setAsignarSec] = useState(false);
   const [completarOpen, setCompletarOpen] = useState(false);
@@ -107,6 +110,36 @@ const AvisoDetalle = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A11y: cerrar dropdown con Escape o click fuera; focus al primer item al abrir.
+  useEffect(() => {
+    if (!menuOpen) return;
+    // Focus al primer ítem cuando se abre.
+    queueMicrotask(() => firstMenuItemRef.current?.focus());
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        menuRef.current?.contains(target) ||
+        menuButtonRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onClick);
+    };
+  }, [menuOpen]);
 
   const refreshEventos = useCallback(async () => {
     if (!id) return;
@@ -261,19 +294,26 @@ const AvisoDetalle = () => {
         <div className="flex items-center gap-2 relative">
           <button
             type="button"
+            ref={menuButtonRef}
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Más acciones"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
             className="p-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-cream-2)] focus-ring"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
           {menuOpen && (
             <div
+              ref={menuRef}
+              role="menu"
+              aria-label="Acciones del aviso"
               className="absolute right-0 top-full mt-1 z-20 w-48 card p-1 shadow-md"
-              onMouseLeave={() => setMenuOpen(false)}
             >
               <button
                 type="button"
+                ref={firstMenuItemRef}
+                role="menuitem"
                 disabled={aviso.estado === 'cancelado' || !!transitioning}
                 onClick={() => {
                   setMenuOpen(false);

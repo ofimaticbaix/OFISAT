@@ -51,9 +51,7 @@ const Sidebar = () => {
               <div className="text-xs font-semibold truncate text-[var(--color-text)]">
                 {org.name}
               </div>
-              <div className="text-[10px] text-[var(--color-text-mute)] uppercase tracking-wider">
-                {org.plan === 'trial' ? 'Prueba gratuita' : org.plan}
-              </div>
+              <PlanLabel plan={org.plan} trialEndsAt={org.trial_ends_at} />
             </div>
           </div>
         </div>
@@ -119,6 +117,55 @@ const Sidebar = () => {
         </div>
       </div>
     </aside>
+  );
+};
+
+// ── PlanLabel: muestra el plan + countdown si está en trial ──
+
+const PLAN_LABELS: Record<string, string> = {
+  trial: 'Prueba',
+  starter: 'Starter',
+  pro: 'Pro',
+  enterprise: 'Enterprise',
+};
+
+const PlanLabel = ({
+  plan,
+  trialEndsAt,
+}: {
+  plan: string;
+  trialEndsAt: string | null;
+}) => {
+  const label = PLAN_LABELS[plan] ?? plan;
+
+  if (plan !== 'trial' || !trialEndsAt) {
+    return (
+      <div className="text-[10px] text-[var(--color-text-mute)] uppercase tracking-wider">
+        {label}
+      </div>
+    );
+  }
+
+  const end = new Date(trialEndsAt).getTime();
+  const days = Math.max(0, Math.ceil((end - Date.now()) / 86_400_000));
+
+  // Tonos: verde >7 días, ámbar 3-7, rojo ≤2
+  let toneClass = 'text-[var(--color-success)]';
+  if (days <= 2) toneClass = 'text-[var(--color-danger)]';
+  else if (days <= 7) toneClass = 'text-[var(--color-warning)]';
+
+  return (
+    <div className="text-[10px] uppercase tracking-wider flex items-center gap-1 truncate">
+      <span className="text-[var(--color-text-mute)]">{label}</span>
+      <span className={`font-bold ${toneClass}`}>
+        ·{' '}
+        {days === 0
+          ? 'caduca hoy'
+          : days === 1
+            ? '1 día'
+            : `${days} días`}
+      </span>
+    </div>
   );
 };
 

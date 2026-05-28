@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Plus, ArrowRight } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
+import FirstRunBlock from '../modules/dashboard/FirstRunBlock';
 import KpisBlock from '../modules/dashboard/KpisBlock';
 import ProximosAvisosBlock from '../modules/dashboard/ProximosAvisosBlock';
 import EquipoBlock from '../modules/dashboard/EquipoBlock';
@@ -54,6 +55,9 @@ const Dashboard = () => {
           aria-hidden
         />
       </section>
+
+      {/* Guía de primeros pasos (solo aparece si faltan cosas por configurar) */}
+      <FirstRunBlock />
 
       {/* KPIs */}
       <KpisBlock />
