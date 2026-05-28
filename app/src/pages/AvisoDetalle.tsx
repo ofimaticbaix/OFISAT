@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  Pencil,
   MoreVertical,
   Play,
   CheckCircle2,
   XCircle,
   UserPlus,
   ChevronRight,
+  Cpu,
   ExternalLink,
   Loader2,
   MessageSquarePlus,
@@ -261,15 +261,6 @@ const AvisoDetalle = () => {
         <div className="flex items-center gap-2 relative">
           <button
             type="button"
-            disabled
-            title="Próximamente"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm font-semibold disabled:opacity-60 focus-ring"
-          >
-            <Pencil className="w-4 h-4" />
-            Editar
-          </button>
-          <button
-            type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Más acciones"
             className="p-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-cream-2)] focus-ring"
@@ -343,18 +334,32 @@ const AvisoDetalle = () => {
               </p>
             </Detail>
 
-            {(aviso.marca || aviso.modelo || aviso.numero_serie) && (
+            {(aviso.maquina || aviso.marca || aviso.modelo || aviso.numero_serie) && (
               <Detail label="Equipo">
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                  {aviso.marca && (
-                    <span><span className="text-[var(--color-text-mute)]">Marca:</span>{' '}<span className="font-medium">{aviso.marca}</span></span>
-                  )}
-                  {aviso.modelo && (
-                    <span><span className="text-[var(--color-text-mute)]">Modelo:</span>{' '}<span className="font-medium">{aviso.modelo}</span></span>
-                  )}
-                  {aviso.numero_serie && (
-                    <span><span className="text-[var(--color-text-mute)]">Nº serie:</span>{' '}<span className="font-mono font-medium">{aviso.numero_serie}</span></span>
-                  )}
+                <div className="space-y-2">
+                  {aviso.maquina ? (
+                    <Link
+                      to={`/maquinas/${aviso.maquina.id}`}
+                      className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-brand-700)] hover:underline"
+                    >
+                      <Cpu className="w-3.5 h-3.5" />
+                      Ver ficha de máquina
+                    </Link>
+                  ) : null}
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    {aviso.marca && (
+                      <span><span className="text-[var(--color-text-mute)]">Marca:</span>{' '}<span className="font-medium">{aviso.marca}</span></span>
+                    )}
+                    {aviso.modelo && (
+                      <span><span className="text-[var(--color-text-mute)]">Modelo:</span>{' '}<span className="font-medium">{aviso.modelo}</span></span>
+                    )}
+                    {aviso.numero_serie && (
+                      <span><span className="text-[var(--color-text-mute)]">Nº serie:</span>{' '}<span className="font-mono font-medium">{aviso.numero_serie}</span></span>
+                    )}
+                    {aviso.maquina?.ubicacion && (
+                      <span><span className="text-[var(--color-text-mute)]">Ubicación:</span>{' '}<span className="font-medium">{aviso.maquina.ubicacion}</span></span>
+                    )}
+                  </div>
                 </div>
               </Detail>
             )}

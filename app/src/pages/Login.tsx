@@ -91,15 +91,7 @@ const Login = () => {
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-sm font-semibold">Contraseña</label>
-                <button
-                  type="button"
-                  className="text-xs text-[var(--color-brand-700)] font-semibold hover:underline"
-                >
-                  ¿La has olvidado?
-                </button>
-              </div>
+              <label className="block text-sm font-semibold mb-1.5">Contraseña</label>
               <input
                 type="password"
                 required

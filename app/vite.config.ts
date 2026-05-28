@@ -13,23 +13,25 @@ export default defineConfig({
       manifest: {
         name: 'OFISAT',
         short_name: 'OFISAT',
-        description: 'Gestión de servicios técnicos',
-        theme_color: '#0f172a',
-        background_color: '#ffffff',
+        description: 'Gestión moderna de servicios técnicos',
+        theme_color: '#ea580c',
+        background_color: '#fefcf8',
         display: 'standalone',
         start_url: '/',
+        scope: '/',
         icons: [
           {
-            src: '/icon-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-          },
-          {
-            src: '/icon-512.png',
-            sizes: '512x512',
-            type: 'image/png',
+            src: '/favicon.svg',
+            sizes: 'any',
+            type: 'image/svg+xml',
+            purpose: 'any maskable',
           },
         ],
+      },
+      workbox: {
+        // Excluir chunks por-ruta del precache — se cachean en runtime.
+        globPatterns: ['**/*.{js,css,html,ico,svg}'],
+        navigateFallbackDenylist: [/^\/api\//],
       },
     }),
   ],

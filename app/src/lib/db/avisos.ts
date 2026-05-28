@@ -24,6 +24,13 @@ export interface AvisoWithRelations extends Aviso {
   cliente?: { id: string; razon_social: string; cif: string | null } | null;
   tecnico_principal?: { id: string; nombre: string; apellidos: string | null } | null;
   tecnico_secundario?: { id: string; nombre: string; apellidos: string | null } | null;
+  maquina?: {
+    id: string;
+    marca: string;
+    modelo: string;
+    numero_serie: string | null;
+    ubicacion: string | null;
+  } | null;
 }
 
 export const listAvisos = async (params: ListAvisosParams = {}) => {
@@ -59,7 +66,8 @@ export const getAviso = async (id: string) => {
       `*,
        cliente:clientes(*),
        tecnico_principal:profiles!avisos_tecnico_id_principal_fkey(id, nombre, apellidos, telefono),
-       tecnico_secundario:profiles!avisos_tecnico_id_secundario_fkey(id, nombre, apellidos, telefono)`
+       tecnico_secundario:profiles!avisos_tecnico_id_secundario_fkey(id, nombre, apellidos, telefono),
+       maquina:maquinas(id, marca, modelo, numero_serie, ubicacion)`
     )
     .eq('id', id)
     .single();
@@ -82,6 +90,7 @@ export interface CreateAvisoInput {
   marca?: string | null;
   modelo?: string | null;
   numero_serie?: string | null;
+  maquina_id?: string | null;
   tecnico_id_principal?: string | null;
   tecnico_id_secundario?: string | null;
 }

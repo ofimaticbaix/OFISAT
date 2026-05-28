@@ -112,6 +112,7 @@ export interface Aviso {
   marca: string | null;
   modelo: string | null;
   numero_serie: string | null;
+  maquina_id: string | null;
   fecha_creacion: string;
   fecha_prevista: string | null;
   fecha_servicio: string | null;

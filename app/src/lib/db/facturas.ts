@@ -6,12 +6,18 @@ export interface FacturaWithRelations extends Factura {
   cliente?: { id: string; razon_social: string; cif: string | null } | null;
 }
 
-export const listFacturas = async (params: { pagada?: boolean } = {}) => {
+export const listFacturas = async (
+  params: { pagada?: boolean; limit?: number; offset?: number } = {},
+) => {
+  const limit = params.limit ?? 50;
+  const offset = params.offset ?? 0;
   let query = supabase
     .from('facturas')
     .select('*, cliente:clientes(id, razon_social, cif)', { count: 'exact' });
   if (params.pagada !== undefined) query = query.eq('pagada', params.pagada);
-  query = query.order('fecha_emision', { ascending: false });
+  query = query
+    .order('fecha_emision', { ascending: false })
+    .range(offset, offset + limit - 1);
   const { data, error, count } = await query;
   if (error) throw error;
   return { rows: (data ?? []) as FacturaWithRelations[], total: count ?? 0 };

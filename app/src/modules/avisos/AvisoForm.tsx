@@ -12,6 +12,8 @@ import type {
 } from '../../types/database';
 import { createAviso } from '../../lib/db/avisos';
 import { listClientes, getCliente } from '../../lib/db/clientes';
+import { listMaquinas } from '../../lib/db/maquinas';
+import type { Maquina } from '../../types/database';
 import { useAuthStore } from '../../store/authStore';
 
 const tipoOpts: { value: AvisoTipo; label: string }[] = [
@@ -41,6 +43,7 @@ const schema = z.object({
   tipo: z.enum(['reparacion', 'instalacion', 'mantenimiento', 'presupuesto', 'urgencia']),
   modalidad: z.enum(['facturable', 'mantenimiento', 'garantia']),
   prioridad: z.enum(['baja', 'normal', 'alta', 'urgente']),
+  maquina_id: z.string().nullable().optional(),
   marca: z.string().nullable().optional(),
   modelo: z.string().nullable().optional(),
   numero_serie: z.string().nullable().optional(),
@@ -92,6 +95,7 @@ const AvisoForm = ({ open, tecnicos, onClose, onCreated }: Props) => {
       tipo: 'reparacion',
       modalidad: 'facturable',
       prioridad: 'normal',
+      maquina_id: null,
       marca: null,
       modelo: null,
       numero_serie: null,
@@ -110,7 +114,12 @@ const AvisoForm = ({ open, tecnicos, onClose, onCreated }: Props) => {
   const [clienteSugOpen, setClienteSugOpen] = useState(false);
   const [clienteSel, setClienteSel] = useState<Cliente | null>(null);
 
+  // Máquinas del cliente seleccionado (para el selector)
+  const [maquinasCliente, setMaquinasCliente] = useState<Maquina[]>([]);
+  const [maquinasLoading, setMaquinasLoading] = useState(false);
+
   const clienteIdVal = watch('cliente_id');
+  const maquinaIdVal = watch('maquina_id');
 
   useEffect(() => {
     if (!open) {
@@ -118,9 +127,37 @@ const AvisoForm = ({ open, tecnicos, onClose, onCreated }: Props) => {
       setClienteSearch('');
       setClienteSugs([]);
       setClienteSel(null);
+      setMaquinasCliente([]);
       setSubmitError(null);
     }
   }, [open, reset]);
+
+  // Cargar máquinas cuando cambia el cliente
+  useEffect(() => {
+    if (!clienteIdVal) {
+      setMaquinasCliente([]);
+      return;
+    }
+    let cancelled = false;
+    setMaquinasLoading(true);
+    (async () => {
+      try {
+        const { rows } = await listMaquinas({
+          clienteId: clienteIdVal,
+          archivado: false,
+          limit: 100,
+        });
+        if (!cancelled) setMaquinasCliente(rows);
+      } catch {
+        if (!cancelled) setMaquinasCliente([]);
+      } finally {
+        if (!cancelled) setMaquinasLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [clienteIdVal]);
 
   useEffect(() => {
     if (!clienteSearch || clienteSearch.length < 2) {
@@ -164,6 +201,27 @@ const AvisoForm = ({ open, tecnicos, onClose, onCreated }: Props) => {
   const clearCliente = () => {
     setClienteSel(null);
     setValue('cliente_id', '', { shouldValidate: true });
+    setValue('maquina_id', null);
+    setValue('marca', null);
+    setValue('modelo', null);
+    setValue('numero_serie', null);
+  };
+
+  const selectMaquina = (maquinaId: string) => {
+    if (!maquinaId) {
+      setValue('maquina_id', null);
+      return;
+    }
+    const m = maquinasCliente.find((x) => x.id === maquinaId);
+    if (!m) return;
+    setValue('maquina_id', m.id);
+    setValue('marca', m.marca);
+    setValue('modelo', m.modelo);
+    setValue('numero_serie', m.numero_serie);
+    // Si la máquina tiene contrato y la modalidad sigue por defecto, cambiar a mantenimiento
+    if (m.tiene_mantenimiento) {
+      setValue('modalidad', 'mantenimiento');
+    }
   };
 
   const toggle = (k: string) => setOpenSections((p) => ({ ...p, [k]: !p[k] }));
@@ -183,6 +241,7 @@ const AvisoForm = ({ open, tecnicos, onClose, onCreated }: Props) => {
           tipo: values.tipo,
           modalidad: values.modalidad,
           prioridad: values.prioridad,
+          maquina_id: values.maquina_id || null,
           marca: values.marca ?? null,
           modelo: values.modelo ?? null,
           numero_serie: values.numero_serie ?? null,
@@ -389,7 +448,35 @@ const AvisoForm = ({ open, tecnicos, onClose, onCreated }: Props) => {
           </Section>
 
           {/* 4. Equipo */}
-          <Section title="Equipo (opcional)" open={openSections.equipo} onToggle={() => toggle('equipo')}>
+          <Section title="Máquina / Equipo (opcional)" open={openSections.equipo} onToggle={() => toggle('equipo')}>
+            {clienteIdVal && maquinasCliente.length > 0 ? (
+              <div className="mb-3">
+                <label className="block text-xs font-semibold text-[var(--color-text-soft)] mb-1.5">
+                  Máquina del cliente
+                  <span className="text-[10px] font-normal text-[var(--color-text-mute)] ml-2">
+                    (autocompleta marca, modelo y nº de serie)
+                  </span>
+                </label>
+                <select
+                  value={maquinaIdVal ?? ''}
+                  onChange={(e) => selectMaquina(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm focus-ring focus:border-[var(--color-brand-400)] outline-none"
+                >
+                  <option value="">— Sin máquina vinculada —</option>
+                  {maquinasCliente.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.marca} · {m.modelo}
+                      {m.numero_serie ? ` · ${m.numero_serie}` : ''}
+                      {m.ubicacion ? ` — ${m.ubicacion}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : clienteIdVal && !maquinasLoading ? (
+              <p className="mb-3 text-xs text-[var(--color-text-mute)]">
+                Este cliente no tiene máquinas registradas. Puedes añadirlas desde su ficha o rellenar los datos a mano debajo.
+              </p>
+            ) : null}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Field control={control} name="marca" label="Marca" />
               <Field control={control} name="modelo" label="Modelo" />

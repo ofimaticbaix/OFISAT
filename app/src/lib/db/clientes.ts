@@ -12,7 +12,10 @@ export const listClientes = async (params: ListClientesParams = {}) => {
   let query = supabase.from('clientes').select('*', { count: 'exact' });
   if (params.archivado !== undefined) query = query.eq('archivado', params.archivado);
   if (params.search) {
-    query = query.or(`razon_social.ilike.%${params.search}%,cif.ilike.%${params.search}%`);
+    // sanitize: PostgREST .or() interpola en string — quitamos chars que
+    // permitirían inyectar predicados adicionales.
+    const safe = params.search.replace(/[(),*]/g, '');
+    query = query.or(`razon_social.ilike.%${safe}%,cif.ilike.%${safe}%`);
   }
   query = query
     .order('razon_social', { ascending: true })

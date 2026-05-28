@@ -9,7 +9,6 @@ import {
   Receipt,
   Wrench,
   Download,
-  Mail,
   Check,
   Loader2,
   AlertCircle,
@@ -142,10 +141,6 @@ const FacturaDetalle = () => {
     window.open(factura.pdf_url, '_blank', 'noopener,noreferrer');
   };
 
-  const handleEnviarEmail = () => {
-    showToast('info', 'Envío por email en preparación');
-  };
-
   const totalesLineas = useMemo(() => {
     const base = lineas.reduce(
       (acc, l) =>
@@ -224,11 +219,12 @@ const FacturaDetalle = () => {
             marking={marking}
             onMarcarPagada={handleMarcarPagada}
           />
-          <AccionesCard
-            onDescargar={handleDescargarPdf}
-            onEnviar={handleEnviarEmail}
-            tienePdf={Boolean(factura.pdf_url)}
-          />
+          {factura.pdf_url ? (
+            <AccionesCard
+              onDescargar={handleDescargarPdf}
+              tienePdf
+            />
+          ) : null}
           <AuditoriaCard factura={factura} creador={creador} />
         </div>
       </div>
@@ -526,11 +522,10 @@ const EstadoCard = ({ factura, canEdit, marking, onMarcarPagada }: EstadoCardPro
 
 interface AccionesCardProps {
   onDescargar: () => void;
-  onEnviar: () => void;
   tienePdf: boolean;
 }
 
-const AccionesCard = ({ onDescargar, onEnviar, tienePdf }: AccionesCardProps) => (
+const AccionesCard = ({ onDescargar, tienePdf }: AccionesCardProps) => (
   <div className="card p-6">
     <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-mute)] mb-3">
       Acciones
@@ -539,29 +534,12 @@ const AccionesCard = ({ onDescargar, onEnviar, tienePdf }: AccionesCardProps) =>
       <button
         type="button"
         onClick={onDescargar}
-        className="w-full inline-flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-[var(--color-border)] hover:bg-[var(--color-cream-2)] focus-ring text-sm font-semibold text-[var(--color-text-soft)]"
+        disabled={!tienePdf}
+        className="w-full inline-flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-[var(--color-border)] hover:bg-[var(--color-cream-2)] focus-ring text-sm font-semibold text-[var(--color-text-soft)] disabled:opacity-60"
       >
         <span className="inline-flex items-center gap-2">
           <Download className="w-4 h-4" />
           Descargar PDF
-        </span>
-        {!tienePdf ? (
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-mute)]">
-            Próximamente
-          </span>
-        ) : null}
-      </button>
-      <button
-        type="button"
-        onClick={onEnviar}
-        className="w-full inline-flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-[var(--color-border)] hover:bg-[var(--color-cream-2)] focus-ring text-sm font-semibold text-[var(--color-text-soft)]"
-      >
-        <span className="inline-flex items-center gap-2">
-          <Mail className="w-4 h-4" />
-          Enviar por email
-        </span>
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-mute)]">
-          Próximamente
         </span>
       </button>
     </div>

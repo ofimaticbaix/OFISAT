@@ -24,9 +24,10 @@ export const listMaquinas = async (params: ListMaquinasParams = {}) => {
   if (params.conMantenimiento !== undefined)
     query = query.eq('tiene_mantenimiento', params.conMantenimiento);
   if (params.search) {
-    const term = `%${params.search}%`;
+    const safe = params.search.replace(/[(),*]/g, '');
+    const term = `%${safe}%`;
     query = query.or(
-      `marca.ilike.${term},modelo.ilike.${term},numero_serie.ilike.${term},ubicacion.ilike.${term}`
+      `marca.ilike.${term},modelo.ilike.${term},numero_serie.ilike.${term},ubicacion.ilike.${term}`,
     );
   }
 

@@ -12,11 +12,14 @@ export const listProfiles = async (params: ListProfilesParams = {}) => {
   if (params.role && params.role !== 'all') query = query.eq('role', params.role);
   if (params.activo !== undefined) query = query.eq('activo', params.activo);
   if (params.search) {
+    // sanitize: PostgREST .or() interpola en string — quitamos los chars que
+    // permitirían inyectar predicados adicionales.
+    const safe = params.search.replace(/[(),*]/g, '');
     query = query.or(
-      `nombre.ilike.%${params.search}%,apellidos.ilike.%${params.search}%,email.ilike.%${params.search}%`
+      `nombre.ilike.%${safe}%,apellidos.ilike.%${safe}%,email.ilike.%${safe}%`,
     );
   }
-  query = query.order('nombre');
+  query = query.order('nombre').limit(200);
   const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as Profile[];

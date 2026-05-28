@@ -40,6 +40,14 @@ const buildClient = (): SupabaseClient => {
       autoRefreshToken: true,
       detectSessionInUrl: true,
     },
+    // Realtime no se usa en la app; bajamos el throttle al mínimo
+    // para que el cliente no abra websockets ni reintente conexiones.
+    realtime: {
+      params: { eventsPerSecond: 0 },
+    },
+    global: {
+      headers: { 'x-client-info': 'ofisat-web' },
+    },
   });
 };
 
