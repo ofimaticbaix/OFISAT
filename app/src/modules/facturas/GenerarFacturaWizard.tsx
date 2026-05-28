@@ -346,6 +346,7 @@ const StepAvisos = ({ cliente, seleccion, onToggle }: StepAvisosProps) => {
       const { rows } = await listAvisos({
         clienteId: cliente.id,
         estado: 'completado',
+        modalidad: 'facturable',
         limit: 100,
       });
       setAvisos(rows);
@@ -459,6 +460,7 @@ const StepResumen = ({ cliente, avisoIds }: StepResumenProps) => {
       const { rows } = await listAvisos({
         clienteId: cliente.id,
         estado: 'completado',
+        modalidad: 'facturable',
         limit: 100,
       });
       setAvisos(rows.filter((a) => avisoIds.includes(a.id)));

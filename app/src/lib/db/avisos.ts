@@ -8,9 +8,12 @@ import type {
   AvisoTipo,
 } from '../../types/database';
 
+export type { AvisoModalidad };
+
 export interface ListAvisosParams {
   estado?: AvisoEstado | 'all';
   prioridad?: AvisoPrioridad | 'all';
+  modalidad?: AvisoModalidad | 'all';
   tecnicoId?: string | 'all';
   clienteId?: string;
   desde?: string;
@@ -45,6 +48,7 @@ export const listAvisos = async (params: ListAvisosParams = {}) => {
     );
   if (params.estado && params.estado !== 'all') query = query.eq('estado', params.estado);
   if (params.prioridad && params.prioridad !== 'all') query = query.eq('prioridad', params.prioridad);
+  if (params.modalidad && params.modalidad !== 'all') query = query.eq('modalidad', params.modalidad);
   if (params.tecnicoId && params.tecnicoId !== 'all') query = query.eq('tecnico_id_principal', params.tecnicoId);
   if (params.clienteId) query = query.eq('cliente_id', params.clienteId);
   if (params.desde) query = query.gte('fecha_prevista', params.desde);

@@ -65,7 +65,9 @@ const FacturaDetalle = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const isRole = useAuthStore((s) => s.isRole);
+  const organization = useAuthStore((s) => s.organization);
   const canEdit = isRole('admin', 'supervisor', 'oficina');
+  const [generandoPdf, setGenerandoPdf] = useState(false);
 
   const [factura, setFactura] = useState<FacturaWithRelations | null>(null);
   const [lineas, setLineas] = useState<LineaFactura[]>([]);
@@ -133,12 +135,49 @@ const FacturaDetalle = () => {
     }
   };
 
-  const handleDescargarPdf = () => {
-    if (!factura?.pdf_url) {
-      showToast('info', 'PDF en preparación');
+  const handleDescargarPdf = async () => {
+    if (!factura || !organization) return;
+    // Si ya hay un PDF subido a Storage, lo descargamos directamente.
+    if (factura.pdf_url) {
+      window.open(factura.pdf_url, '_blank', 'noopener,noreferrer');
       return;
     }
-    window.open(factura.pdf_url, '_blank', 'noopener,noreferrer');
+    // Si no, lo generamos on-demand en el browser.
+    setGenerandoPdf(true);
+    try {
+      const { downloadFacturaPdf } = await import('../lib/pdf/FacturaPdf');
+      const cliente = factura.cliente
+        ? {
+            razon_social: factura.cliente.razon_social,
+            cif: factura.cliente.cif,
+            direccion:
+              (factura.cliente as { direccion?: string | null }).direccion ??
+              factura.cliente_direccion,
+            cp: (factura.cliente as { cp?: string | null }).cp ?? null,
+            poblacion: (factura.cliente as { poblacion?: string | null }).poblacion ?? null,
+            provincia: (factura.cliente as { provincia?: string | null }).provincia ?? null,
+          }
+        : null;
+      await downloadFacturaPdf({
+        factura,
+        cliente,
+        organizacion: organization,
+        lineas: lineas.map((l) => ({
+          orden: Number((l as { orden?: number }).orden ?? 0),
+          concepto: l.concepto,
+          cantidad: Number(l.cantidad),
+          precio_unitario: Number(l.precio_unitario),
+          descuento_pct: Number(l.descuento_pct),
+          iva_pct: Number(l.iva_pct),
+          total: Number(l.total),
+        })),
+      });
+      showToast('success', 'PDF descargado');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'No se pudo generar el PDF');
+    } finally {
+      setGenerandoPdf(false);
+    }
   };
 
   const totalesLineas = useMemo(() => {
@@ -219,12 +258,10 @@ const FacturaDetalle = () => {
             marking={marking}
             onMarcarPagada={handleMarcarPagada}
           />
-          {factura.pdf_url ? (
-            <AccionesCard
-              onDescargar={handleDescargarPdf}
-              tienePdf
-            />
-          ) : null}
+          <AccionesCard
+            onDescargar={handleDescargarPdf}
+            generando={generandoPdf}
+          />
           <AuditoriaCard factura={factura} creador={creador} />
         </div>
       </div>
@@ -522,10 +559,10 @@ const EstadoCard = ({ factura, canEdit, marking, onMarcarPagada }: EstadoCardPro
 
 interface AccionesCardProps {
   onDescargar: () => void;
-  tienePdf: boolean;
+  generando: boolean;
 }
 
-const AccionesCard = ({ onDescargar, tienePdf }: AccionesCardProps) => (
+const AccionesCard = ({ onDescargar, generando }: AccionesCardProps) => (
   <div className="card p-6">
     <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-mute)] mb-3">
       Acciones
@@ -534,12 +571,16 @@ const AccionesCard = ({ onDescargar, tienePdf }: AccionesCardProps) => (
       <button
         type="button"
         onClick={onDescargar}
-        disabled={!tienePdf}
+        disabled={generando}
         className="w-full inline-flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-[var(--color-border)] hover:bg-[var(--color-cream-2)] focus-ring text-sm font-semibold text-[var(--color-text-soft)] disabled:opacity-60"
       >
         <span className="inline-flex items-center gap-2">
-          <Download className="w-4 h-4" />
-          Descargar PDF
+          {generando ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Download className="w-4 h-4" />
+          )}
+          {generando ? 'Generando PDF…' : 'Descargar PDF'}
         </span>
       </button>
     </div>

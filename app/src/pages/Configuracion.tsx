@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Lock, Settings } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import OrgDataCard from '../modules/configuracion/OrgDataCard';
-import NumeracionCard from '../modules/configuracion/NumeracionCard';
-import IvaCard from '../modules/configuracion/IvaCard';
+import FacturacionCard from '../modules/configuracion/FacturacionCard';
 import PlanCard from '../modules/configuracion/PlanCard';
 import Toast, { type ToastState } from '../modules/configuracion/Toast';
 
@@ -78,9 +77,11 @@ const Configuracion = () => {
         onError={(message) => showToast({ tone: 'error', message })}
       />
 
-      <NumeracionCard />
-
-      <IvaCard />
+      <FacturacionCard
+        organization={organization}
+        onSuccess={(message) => showToast({ tone: 'success', message })}
+        onError={(message) => showToast({ tone: 'error', message })}
+      />
 
       <PlanCard
         organization={organization}

@@ -29,6 +29,25 @@ export interface Organization {
   slug: string;
   name: string;
   cif: string | null;
+  // Dirección fiscal
+  direccion: string | null;
+  cp: string | null;
+  poblacion: string | null;
+  provincia: string | null;
+  pais: string | null;
+  // Contacto facturación
+  email_facturacion: string | null;
+  telefono: string | null;
+  // Identidad bancaria
+  iban: string | null;
+  // Branding PDF
+  logo_url: string | null;
+  pie_factura: string | null;
+  // Configuración de facturación
+  avisos_serie_default: string;
+  facturas_serie_default: string;
+  facturas_iva_default: number;
+  // Plan / billing (read-only desde frontend)
   plan: Plan;
   trial_ends_at: string | null;
   created_at: string;
