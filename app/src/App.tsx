@@ -26,6 +26,7 @@ const Facturas = lazy(() => import('./pages/Facturas'));
 const FacturaDetalle = lazy(() => import('./pages/FacturaDetalle'));
 const Configuracion = lazy(() => import('./pages/Configuracion'));
 const Perfil = lazy(() => import('./pages/Perfil'));
+const AdminOnboarding = lazy(() => import('./pages/AdminOnboarding'));
 
 const App = () => {
   return (
@@ -85,6 +86,11 @@ const App = () => {
 
               {/* Perfil: todos */}
               <Route path="/perfil" element={<Perfil />} />
+
+              {/* Onboarding interno (superadmins de OFISAT). El gating
+                  lo hace la propia página vía useAuthStore().isSuperadmin
+                  — más simple que un RequireRole porque no es role-based. */}
+              <Route path="/admin/onboarding" element={<AdminOnboarding />} />
             </Route>
           </Route>
 

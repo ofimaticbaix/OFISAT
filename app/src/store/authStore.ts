@@ -11,8 +11,11 @@ interface AuthState {
   user: User | null;
   profile: Profile | null;
   organization: Organization | null;
+  /** True si el caller es superadmin de OFISAT (no admin de su org). */
+  isSuperadmin: boolean;
   setSessionUser: (session: Session | null) => void;
   setProfileAndOrg: (profile: Profile | null, org: Organization | null) => void;
+  setIsSuperadmin: (v: boolean) => void;
   setInitialized: () => void;
   signInWithPassword: (email: string, password: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
@@ -26,9 +29,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   profile: null,
   organization: null,
+  isSuperadmin: false,
 
   setSessionUser: (session) => set({ session, user: session?.user ?? null }),
   setProfileAndOrg: (profile, organization) => set({ profile, organization }),
+  setIsSuperadmin: (v) => set({ isSuperadmin: v }),
   setInitialized: () => set({ initialized: true, loading: false }),
 
   signInWithPassword: async (email, password) => {
@@ -39,7 +44,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async () => {
     await supabase.auth.signOut();
-    set({ session: null, user: null, profile: null, organization: null });
+    set({ session: null, user: null, profile: null, organization: null, isSuperadmin: false });
   },
 
   isRole: (...roles) => {
@@ -69,6 +74,15 @@ const loadProfileAndOrg = async (userId: string) => {
     console.error('[OFISAT] No se pudo cargar organization:', orgError.message);
   }
   useAuthStore.getState().setProfileAndOrg(profile as Profile, (org ?? null) as Organization | null);
+
+  // Cargar flag isSuperadmin (operador interno de OFISAT).
+  // Llama a la función SQL is_superadmin() — silenciosa si falla (false por defecto).
+  try {
+    const { data: superFlag } = await supabase.rpc('is_superadmin');
+    useAuthStore.getState().setIsSuperadmin(superFlag === true);
+  } catch {
+    useAuthStore.getState().setIsSuperadmin(false);
+  }
 };
 
 // ── Inicialización a nivel de módulo (NO dentro de React) ────────
@@ -109,6 +123,7 @@ const bootstrap = async () => {
       await loadProfileAndOrg(session.user.id);
     } else {
       useAuthStore.getState().setProfileAndOrg(null, null);
+      useAuthStore.getState().setIsSuperadmin(false);
     }
   });
 };

@@ -4,6 +4,7 @@ import {
   ClipboardList,
   Calendar,
   Cpu,
+  Rocket,
   Users,
   Wrench,
   FileText,
@@ -27,6 +28,7 @@ const nav = [
 const Sidebar = () => {
   const profile = useAuthStore((s) => s.profile);
   const org = useAuthStore((s) => s.organization);
+  const isSuperadmin = useAuthStore((s) => s.isSuperadmin);
   const signOut = useAuthStore((s) => s.signOut);
   const role = profile?.role ?? 'tecnico';
 
@@ -79,6 +81,22 @@ const Sidebar = () => {
 
       {/* Settings + user */}
       <div className="border-t border-[var(--color-border)] p-3 space-y-1">
+        {isSuperadmin && (
+          <NavLink
+            to="/admin/onboarding"
+            className={({ isActive }) =>
+              `flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
+                isActive
+                  ? 'bg-[var(--color-brand-100)] text-[var(--color-brand-700)] font-semibold'
+                  : 'text-[var(--color-brand-700)] hover:bg-[var(--color-cream-2)]'
+              }`
+            }
+            title="Solo visible para el equipo de OFISAT"
+          >
+            <Rocket className="w-[18px] h-[18px]" strokeWidth={2.25} />
+            Onboarding cliente
+          </NavLink>
+        )}
         {role === 'admin' && (
           <NavLink
             to="/configuracion"
