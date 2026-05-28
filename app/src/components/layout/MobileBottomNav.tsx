@@ -4,9 +4,10 @@ import { useAuthStore } from '../../store/authStore';
 
 const items = [
   { to: '/dashboard', label: 'Inicio', icon: Home, roles: ['admin', 'supervisor', 'oficina'] },
+  { to: '/mi-agenda', label: 'Agenda', icon: Calendar, roles: ['tecnico'] },
   { to: '/avisos', label: 'Avisos', icon: ClipboardList, roles: ['admin', 'supervisor', 'oficina', 'tecnico'] },
-  { to: '/dispatch', label: 'Calendario', icon: Calendar, roles: ['admin', 'supervisor'] },
-  { to: '/perfil', label: 'Tú', icon: User, roles: ['admin', 'supervisor', 'oficina', 'tecnico'] },
+  { to: '/dispatch', label: 'Planificación', icon: Calendar, roles: ['admin', 'supervisor'] },
+  { to: '/perfil', label: 'Perfil', icon: User, roles: ['admin', 'supervisor', 'oficina', 'tecnico'] },
 ] as const;
 
 const MobileBottomNav = () => {

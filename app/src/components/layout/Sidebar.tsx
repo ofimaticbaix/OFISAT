@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   ClipboardList,
   Calendar,
+  Cpu,
   Users,
   Wrench,
   FileText,
@@ -14,9 +15,11 @@ import Logo from '../Logo';
 
 const nav = [
   { to: '/dashboard', label: 'Inicio', icon: LayoutDashboard, roles: ['admin', 'supervisor', 'oficina'] },
+  { to: '/mi-agenda', label: 'Mi agenda', icon: Calendar, roles: ['tecnico'] },
   { to: '/avisos', label: 'Avisos', icon: ClipboardList, roles: ['admin', 'supervisor', 'oficina', 'tecnico'] },
-  { to: '/dispatch', label: 'Calendario', icon: Calendar, roles: ['admin', 'supervisor'] },
+  { to: '/dispatch', label: 'Planificación', icon: Calendar, roles: ['admin', 'supervisor'] },
   { to: '/clientes', label: 'Clientes', icon: Users, roles: ['admin', 'supervisor', 'oficina'] },
+  { to: '/maquinas', label: 'Máquinas', icon: Cpu, roles: ['admin', 'supervisor', 'oficina', 'tecnico'] },
   { to: '/tecnicos', label: 'Equipo', icon: Wrench, roles: ['admin', 'supervisor'] },
   { to: '/facturas', label: 'Facturas', icon: FileText, roles: ['admin', 'supervisor', 'oficina'] },
 ] as const;

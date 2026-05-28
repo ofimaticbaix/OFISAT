@@ -1,11 +1,31 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import RequireAuth from './components/RequireAuth';
+import RequireRole from './components/RequireRole';
+import HomeRedirect from './components/HomeRedirect';
 import AppLayout from './components/layout/AppLayout';
-import Placeholder from './pages/Placeholder';
+
+// Roles utilizados por gates de rutas
+const OFFICE_PLUS = ['admin', 'supervisor', 'oficina'] as const;
+const SUPERVISOR_PLUS = ['admin', 'supervisor'] as const;
+const ADMIN_ONLY = ['admin'] as const;
+const TECNICO_ONLY = ['tecnico'] as const;
 
 const Login = lazy(() => import('./pages/Login'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const MiAgenda = lazy(() => import('./pages/MiAgenda'));
+const Clientes = lazy(() => import('./pages/Clientes'));
+const ClienteDetalle = lazy(() => import('./pages/ClienteDetalle'));
+const Maquinas = lazy(() => import('./pages/Maquinas'));
+const MaquinaDetalle = lazy(() => import('./pages/MaquinaDetalle'));
+const Tecnicos = lazy(() => import('./pages/Tecnicos'));
+const Avisos = lazy(() => import('./pages/Avisos'));
+const AvisoDetalle = lazy(() => import('./pages/AvisoDetalle'));
+const Dispatch = lazy(() => import('./pages/Dispatch'));
+const Facturas = lazy(() => import('./pages/Facturas'));
+const FacturaDetalle = lazy(() => import('./pages/FacturaDetalle'));
+const Configuracion = lazy(() => import('./pages/Configuracion'));
+const Perfil = lazy(() => import('./pages/Perfil'));
 
 const App = () => {
   return (
@@ -22,37 +42,53 @@ const App = () => {
 
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route
-                path="/avisos"
-                element={<Placeholder title="Avisos" description="Órdenes de trabajo" semana="semanas 4-5" />}
-              />
-              <Route
-                path="/dispatch"
-                element={<Placeholder title="Dispatch" description="Asignación drag-drop" semana="semana 6" />}
-              />
-              <Route
-                path="/clientes"
-                element={<Placeholder title="Clientes" description="Gestión de clientes" semana="semana 2" />}
-              />
-              <Route
-                path="/tecnicos"
-                element={<Placeholder title="Técnicos" description="Equipo y usuarios" semana="semana 3" />}
-              />
-              <Route
-                path="/facturas"
-                element={<Placeholder title="Facturas" description="Facturación básica" semana="semana 8" />}
-              />
-              <Route
-                path="/configuracion"
-                element={<Placeholder title="Configuración" description="Series, IVA, datos org" semana="post-MVP" />}
-              />
-              <Route path="/perfil" element={<Placeholder title="Mi perfil" />} />
+              <Route path="/" element={<HomeRedirect />} />
+
+              {/* Dashboard: oficina+ (técnicos van a /mi-agenda) */}
+              <Route element={<RequireRole roles={OFFICE_PLUS} fallback="redirect" />}>
+                <Route path="/dashboard" element={<Dashboard />} />
+              </Route>
+
+              {/* Agenda: solo técnicos */}
+              <Route element={<RequireRole roles={TECNICO_ONLY} fallback="redirect" />}>
+                <Route path="/mi-agenda" element={<MiAgenda />} />
+              </Route>
+
+              {/* Clientes y Máquinas: oficina+ */}
+              <Route element={<RequireRole roles={OFFICE_PLUS} />}>
+                <Route path="/clientes" element={<Clientes />} />
+                <Route path="/clientes/:id" element={<ClienteDetalle />} />
+                <Route path="/maquinas" element={<Maquinas />} />
+                <Route path="/maquinas/:id" element={<MaquinaDetalle />} />
+              </Route>
+
+              {/* Equipo: solo supervisores+ */}
+              <Route element={<RequireRole roles={SUPERVISOR_PLUS} />}>
+                <Route path="/tecnicos" element={<Tecnicos />} />
+                <Route path="/dispatch" element={<Dispatch />} />
+              </Route>
+
+              {/* Avisos: visibles a todos (RLS scopea por usuario al técnico) */}
+              <Route path="/avisos" element={<Avisos />} />
+              <Route path="/avisos/:id" element={<AvisoDetalle />} />
+
+              {/* Facturación: oficina+ */}
+              <Route element={<RequireRole roles={OFFICE_PLUS} />}>
+                <Route path="/facturas" element={<Facturas />} />
+                <Route path="/facturas/:id" element={<FacturaDetalle />} />
+              </Route>
+
+              {/* Configuración: solo admin */}
+              <Route element={<RequireRole roles={ADMIN_ONLY} />}>
+                <Route path="/configuracion" element={<Configuracion />} />
+              </Route>
+
+              {/* Perfil: todos */}
+              <Route path="/perfil" element={<Perfil />} />
             </Route>
           </Route>
 
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<HomeRedirect />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

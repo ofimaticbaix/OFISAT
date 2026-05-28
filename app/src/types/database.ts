@@ -22,6 +22,8 @@ export type AvisoTipo =
   | 'presupuesto'
   | 'urgencia';
 
+export type AvisoModalidad = 'facturable' | 'mantenimiento' | 'garantia';
+
 export interface Organization {
   id: string;
   slug: string;
@@ -51,17 +53,40 @@ export interface Cliente {
   id: string;
   org_id: string;
   razon_social: string;
-  cif: string | null;
+  cif: string;
   contacto_principal: string | null;
-  telefono: string | null;
+  telefono: string;
+  movil: string | null;
+  whatsapp: string | null;
+  telefono_otro: string | null;
   email: string | null;
-  direccion: string | null;
-  poblacion: string | null;
-  cp: string | null;
+  direccion: string;
+  poblacion: string;
+  cp: string;
   provincia: string | null;
   pais: string;
   forma_pago: string;
   iva_aplicable: number;
+  tiene_mantenimiento: boolean;
+  notas: string | null;
+  archivado: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+}
+
+export interface Maquina {
+  id: string;
+  org_id: string;
+  cliente_id: string;
+  marca: string;
+  modelo: string;
+  numero_serie: string | null;
+  tiene_mantenimiento: boolean;
+  ubicacion: string | null;
+  direccion: string;
+  poblacion: string;
+  cp: string | null;
   notas: string | null;
   archivado: boolean;
   created_at: string;
@@ -79,6 +104,7 @@ export interface Aviso {
   poblacion_servicio: string | null;
   cp_servicio: string | null;
   tipo: AvisoTipo;
+  modalidad: AvisoModalidad;
   prioridad: AvisoPrioridad;
   estado: AvisoEstado;
   descripcion: string;

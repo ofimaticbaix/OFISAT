@@ -1,0 +1,719 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Pencil,
+  MoreVertical,
+  Play,
+  CheckCircle2,
+  XCircle,
+  UserPlus,
+  ChevronRight,
+  ExternalLink,
+  Loader2,
+  MessageSquarePlus,
+  CalendarClock,
+} from 'lucide-react';
+import {
+  getAviso,
+  listLineasAviso,
+  listEventosAviso,
+  changeEstadoAviso,
+  updateAviso,
+  addComentarioAviso,
+  posponerAviso,
+  type AvisoWithRelations,
+} from '../lib/db/avisos';
+import { listTecnicos } from '../lib/db/tecnicos';
+import type {
+  AvisoEstado,
+  AvisoLinea,
+  AvisoPrioridad,
+  AvisoTipo,
+  Profile,
+} from '../types/database';
+import EstadoBadge from '../modules/avisos/EstadoBadge';
+import PrioridadBadge from '../modules/avisos/PrioridadBadge';
+import AvisoLineas from '../modules/avisos/AvisoLineas';
+import AvisoTimeline, { type AvisoEvento } from '../modules/avisos/AvisoTimeline';
+import AsignarTecnicoModal from '../modules/avisos/AsignarTecnicoModal';
+import CompletarAvisoModal from '../modules/avisos/CompletarAvisoModal';
+import ComentarioModal from '../modules/avisos/ComentarioModal';
+import PosponerVisitaModal from '../modules/avisos/PosponerVisitaModal';
+import { useAuthStore } from '../store/authStore';
+
+const tipoOpts: { value: AvisoTipo; label: string }[] = [
+  { value: 'reparacion', label: 'Reparación' },
+  { value: 'instalacion', label: 'Instalación' },
+  { value: 'mantenimiento', label: 'Mantenimiento' },
+  { value: 'presupuesto', label: 'Presupuesto' },
+  { value: 'urgencia', label: 'Urgencia' },
+];
+
+const prioridadOpts: { value: AvisoPrioridad; label: string }[] = [
+  { value: 'baja', label: 'Baja' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'alta', label: 'Alta' },
+  { value: 'urgente', label: 'Urgente' },
+];
+
+const fmtEur = (n: number) =>
+  new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(n);
+
+const AvisoDetalle = () => {
+  const { id } = useParams<{ id: string }>();
+  const profile = useAuthStore((s) => s.profile);
+  const organization = useAuthStore((s) => s.organization);
+
+  const [aviso, setAviso] = useState<AvisoWithRelations | null>(null);
+  const [lineas, setLineas] = useState<AvisoLinea[]>([]);
+  const [eventos, setEventos] = useState<AvisoEvento[]>([]);
+  const [tecnicos, setTecnicos] = useState<Profile[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [transitioning, setTransitioning] = useState<AvisoEstado | null>(null);
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [asignarOpen, setAsignarOpen] = useState(false);
+  const [asignarSec, setAsignarSec] = useState(false);
+  const [completarOpen, setCompletarOpen] = useState(false);
+  const [comentarioOpen, setComentarioOpen] = useState(false);
+  const [posponerOpen, setPosponerOpen] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [a, ls, evs, tecs] = await Promise.all([
+        getAviso(id),
+        listLineasAviso(id),
+        listEventosAviso(id),
+        listTecnicos(),
+      ]);
+      setAviso(a);
+      setLineas(ls);
+      setEventos(evs as unknown as AvisoEvento[]);
+      setTecnicos(tecs);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error al cargar el aviso');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const refreshEventos = useCallback(async () => {
+    if (!id) return;
+    try {
+      const evs = await listEventosAviso(id);
+      setEventos(evs as unknown as AvisoEvento[]);
+    } catch {
+      // ignore
+    }
+  }, [id]);
+
+  const transition = async (nuevo: AvisoEstado) => {
+    if (!aviso || !profile || !organization) return;
+    // "Completado" siempre pasa por modal con observaciones obligatorias
+    if (nuevo === 'completado') {
+      setCompletarOpen(true);
+      return;
+    }
+    setTransitioning(nuevo);
+    try {
+      const updated = await changeEstadoAviso(aviso.id, nuevo, profile.id, organization.id);
+      setAviso((prev) => (prev ? { ...prev, ...updated } : prev));
+      await refreshEventos();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error al cambiar estado');
+    } finally {
+      setTransitioning(null);
+    }
+  };
+
+  const completarConObservaciones = async (observaciones: string) => {
+    if (!aviso || !profile || !organization) return;
+    // 1) Guardar las observaciones en trabajo_realizado
+    await updateAviso(aviso.id, { trabajo_realizado: observaciones });
+    // 2) Cambiar estado a completado (registra evento con mensaje)
+    const updated = await changeEstadoAviso(
+      aviso.id,
+      'completado',
+      profile.id,
+      organization.id,
+      observaciones.length > 80 ? observaciones.slice(0, 77) + '…' : observaciones
+    );
+    setAviso((prev) =>
+      prev ? { ...prev, ...updated, trabajo_realizado: observaciones } : prev
+    );
+    await refreshEventos();
+    setCompletarOpen(false);
+  };
+
+  const guardarComentario = async (mensaje: string) => {
+    if (!aviso || !profile || !organization) return;
+    await addComentarioAviso(aviso.id, organization.id, profile.id, mensaje);
+    await refreshEventos();
+    setComentarioOpen(false);
+  };
+
+  const confirmarPosponer = async (nuevaFecha: string, motivo: string | null) => {
+    if (!aviso || !profile || !organization) return;
+    await posponerAviso(aviso.id, organization.id, profile.id, nuevaFecha, motivo);
+    setAviso((prev) =>
+      prev
+        ? {
+            ...prev,
+            fecha_prevista: nuevaFecha,
+            estado: prev.estado === 'en_curso' ? 'asignado' : prev.estado,
+          }
+        : prev
+    );
+    await refreshEventos();
+    setPosponerOpen(false);
+  };
+
+  const saveMeta = async (patch: Partial<AvisoWithRelations>) => {
+    if (!aviso) return;
+    setSavingMeta(true);
+    try {
+      const updated = await updateAviso(aviso.id, patch);
+      setAviso((prev) => (prev ? { ...prev, ...updated } : prev));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error al guardar');
+    } finally {
+      setSavingMeta(false);
+    }
+  };
+
+  const asignarTecnico = async (tecnicoId: string) => {
+    if (!aviso) return;
+    const patch: Partial<AvisoWithRelations> = asignarSec
+      ? { tecnico_id_secundario: tecnicoId }
+      : { tecnico_id_principal: tecnicoId };
+    // Si era 'pendiente' y asignamos principal → pasa a 'asignado'
+    if (!asignarSec && aviso.estado === 'pendiente') {
+      patch.estado = 'asignado';
+    }
+    await saveMeta(patch);
+    await load();
+  };
+
+  if (loading && !aviso) return <DetailSkeleton />;
+  if (error && !aviso) {
+    return (
+      <div className="space-y-4">
+        <BackButton />
+        <div className="card p-6">
+          <p className="text-[var(--color-danger)] font-semibold mb-2">Error</p>
+          <p className="text-sm text-[var(--color-text-soft)]">{error}</p>
+        </div>
+      </div>
+    );
+  }
+  if (!aviso) {
+    return (
+      <div className="space-y-4">
+        <BackButton />
+        <div className="card p-6">
+          <p className="text-sm text-[var(--color-text-soft)]">Aviso no encontrado.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const nextActions = transitionsFor(aviso.estado);
+
+  const lineasTotal = lineas.reduce(
+    (acc, l) => acc + l.cantidad * l.precio_unitario * (1 - l.descuento_pct / 100) * (1 + l.iva_pct / 100),
+    0
+  );
+  const lineasBase = lineas.reduce(
+    (acc, l) => acc + l.cantidad * l.precio_unitario * (1 - l.descuento_pct / 100),
+    0
+  );
+  const lineasIva = lineasTotal - lineasBase;
+
+  return (
+    <div className="space-y-6">
+      <BackButton />
+
+      {/* Header */}
+      <header className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+        <div className="flex items-start gap-3 flex-wrap">
+          <h1 className="text-3xl font-bold tracking-tight">
+            Aviso{' '}
+            <span className="font-mono text-2xl text-[var(--color-text-soft)]">
+              {aviso.serie}-{aviso.numero}
+            </span>
+          </h1>
+          <div className="flex items-center gap-2 mt-1">
+            <EstadoBadge estado={aviso.estado} size="md" />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 relative">
+          <button
+            type="button"
+            disabled
+            title="Próximamente"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm font-semibold disabled:opacity-60 focus-ring"
+          >
+            <Pencil className="w-4 h-4" />
+            Editar
+          </button>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label="Más acciones"
+            className="p-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-cream-2)] focus-ring"
+          >
+            <MoreVertical className="w-4 h-4" />
+          </button>
+          {menuOpen && (
+            <div
+              className="absolute right-0 top-full mt-1 z-20 w-48 card p-1 shadow-md"
+              onMouseLeave={() => setMenuOpen(false)}
+            >
+              <button
+                type="button"
+                disabled={aviso.estado === 'cancelado' || !!transitioning}
+                onClick={() => {
+                  setMenuOpen(false);
+                  void transition('cancelado');
+                }}
+                className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger)] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+              >
+                <XCircle className="w-4 h-4" />
+                Cancelar aviso
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {error && (
+        <div className="rounded-xl bg-[var(--color-danger-soft)] text-[var(--color-danger)] px-4 py-3 text-sm">
+          {error}
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-3 gap-6">
+        {/* Principal */}
+        <div className="lg:col-span-2 space-y-6">
+          {/* Trabajo */}
+          <section className="card p-5 md:p-6 space-y-4">
+            <h3 className="text-lg font-bold">Trabajo</h3>
+
+            <Detail label="Cliente">
+              {aviso.cliente ? (
+                <Link
+                  to={`/clientes/${aviso.cliente.id}`}
+                  className="inline-flex items-center gap-1.5 text-[var(--color-brand-700)] hover:text-[var(--color-brand-600)] font-semibold"
+                >
+                  {aviso.cliente.razon_social}
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              ) : (
+                <span className="text-[var(--color-text-mute)]">—</span>
+              )}
+            </Detail>
+
+            <Detail label="Dirección de servicio">
+              {aviso.direccion_servicio ? (
+                <span className="text-[var(--color-text)]">
+                  {aviso.direccion_servicio}
+                  {aviso.poblacion_servicio && `, ${aviso.poblacion_servicio}`}
+                  {aviso.cp_servicio && ` (${aviso.cp_servicio})`}
+                </span>
+              ) : (
+                <span className="text-[var(--color-text-mute)]">Sin dirección</span>
+              )}
+            </Detail>
+
+            <Detail label="Descripción">
+              <p className="text-[var(--color-text-soft)] whitespace-pre-wrap break-words">
+                {aviso.descripcion}
+              </p>
+            </Detail>
+
+            {(aviso.marca || aviso.modelo || aviso.numero_serie) && (
+              <Detail label="Equipo">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  {aviso.marca && (
+                    <span><span className="text-[var(--color-text-mute)]">Marca:</span>{' '}<span className="font-medium">{aviso.marca}</span></span>
+                  )}
+                  {aviso.modelo && (
+                    <span><span className="text-[var(--color-text-mute)]">Modelo:</span>{' '}<span className="font-medium">{aviso.modelo}</span></span>
+                  )}
+                  {aviso.numero_serie && (
+                    <span><span className="text-[var(--color-text-mute)]">Nº serie:</span>{' '}<span className="font-mono font-medium">{aviso.numero_serie}</span></span>
+                  )}
+                </div>
+              </Detail>
+            )}
+
+            {aviso.observaciones_internas && (
+              <Detail label="Observaciones internas">
+                <p className="text-[var(--color-text-soft)] whitespace-pre-wrap break-words">
+                  {aviso.observaciones_internas}
+                </p>
+              </Detail>
+            )}
+          </section>
+
+          {/* Observaciones del servicio (visible cuando hay registro) */}
+          {aviso.trabajo_realizado && (
+            <section className="card p-6">
+              <div className="flex items-center gap-2 mb-3">
+                <CheckCircle2 className="w-5 h-5 text-[var(--color-success)]" />
+                <h3 className="text-lg font-bold">Observaciones del servicio</h3>
+              </div>
+              <p className="whitespace-pre-wrap text-[var(--color-text)] leading-relaxed">
+                {aviso.trabajo_realizado}
+              </p>
+              {aviso.completed_at && (
+                <p className="mt-3 text-xs text-[var(--color-text-mute)]">
+                  Cerrado el{' '}
+                  {new Date(aviso.completed_at).toLocaleDateString('es-ES', {
+                    day: '2-digit',
+                    month: 'long',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </p>
+              )}
+            </section>
+          )}
+
+          {/* Líneas */}
+          <AvisoLineas
+            avisoId={aviso.id}
+            lineas={lineas}
+            onChange={setLineas}
+            readOnly={aviso.estado === 'facturado' || aviso.estado === 'cancelado'}
+          />
+
+          {/* Timeline */}
+          <AvisoTimeline eventos={eventos} />
+        </div>
+
+        {/* Sidebar */}
+        <aside className="space-y-6">
+          {/* Estado */}
+          <section className="card p-5">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-mute)] mb-3">
+              Estado
+            </h3>
+            <div className="mb-4">
+              <EstadoBadge estado={aviso.estado} size="md" />
+            </div>
+            <div className="flex flex-col gap-2">
+              {nextActions.map((a) => (
+                <button
+                  key={a.estado}
+                  type="button"
+                  disabled={!!transitioning}
+                  onClick={() => {
+                    if (a.estado === 'asignado' && !aviso.tecnico_id_principal) {
+                      setAsignarSec(false);
+                      setAsignarOpen(true);
+                      return;
+                    }
+                    void transition(a.estado);
+                  }}
+                  className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm transition-opacity focus-ring ${a.cls}`}
+                >
+                  {transitioning === a.estado ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    a.icon
+                  )}
+                  {a.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Acciones secundarias: visibles si el aviso está activo */}
+            {aviso.estado !== 'cancelado' &&
+              aviso.estado !== 'completado' &&
+              aviso.estado !== 'facturado' && (
+                <div className="mt-3 pt-3 border-t border-[var(--color-border)] flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setComentarioOpen(true)}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--color-border-2)] bg-[var(--color-surface)] hover:bg-[var(--color-cream-2)] font-semibold text-sm focus-ring"
+                  >
+                    <MessageSquarePlus className="w-4 h-4" />
+                    Añadir comentario
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPosponerOpen(true)}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--color-border-2)] bg-[var(--color-surface)] hover:bg-[var(--color-cream-2)] font-semibold text-sm focus-ring"
+                  >
+                    <CalendarClock className="w-4 h-4" />
+                    Posponer visita
+                  </button>
+                </div>
+              )}
+          </section>
+
+          {/* Asignación */}
+          <section className="card p-5">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-mute)] mb-3">
+              Asignación
+            </h3>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setAsignarSec(false);
+                  setAsignarOpen(true);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl border border-[var(--color-border)] hover:bg-[var(--color-cream-2)] transition-colors text-left focus-ring"
+              >
+                <div className="w-9 h-9 rounded-full bg-[var(--color-brand-100)] text-[var(--color-brand-700)] grid place-items-center font-bold text-sm shrink-0">
+                  {aviso.tecnico_principal ? aviso.tecnico_principal.nombre[0]?.toUpperCase() : <UserPlus className="w-4 h-4" />}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[10px] uppercase tracking-wider text-[var(--color-text-mute)] font-semibold">Principal</div>
+                  <div className="text-sm font-semibold truncate">
+                    {aviso.tecnico_principal
+                      ? `${aviso.tecnico_principal.nombre}${aviso.tecnico_principal.apellidos ? ` ${aviso.tecnico_principal.apellidos}` : ''}`
+                      : 'Sin asignar'}
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[var(--color-text-mute)]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAsignarSec(true);
+                  setAsignarOpen(true);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl border border-[var(--color-border)] hover:bg-[var(--color-cream-2)] transition-colors text-left focus-ring"
+              >
+                <div className="w-9 h-9 rounded-full bg-[var(--color-cream-3)] text-[var(--color-text-soft)] grid place-items-center font-bold text-sm shrink-0">
+                  {aviso.tecnico_secundario ? aviso.tecnico_secundario.nombre[0]?.toUpperCase() : <UserPlus className="w-4 h-4" />}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[10px] uppercase tracking-wider text-[var(--color-text-mute)] font-semibold">Secundario</div>
+                  <div className="text-sm font-semibold truncate">
+                    {aviso.tecnico_secundario
+                      ? `${aviso.tecnico_secundario.nombre}${aviso.tecnico_secundario.apellidos ? ` ${aviso.tecnico_secundario.apellidos}` : ''}`
+                      : 'Sin asignar'}
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[var(--color-text-mute)]" />
+              </button>
+
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[var(--color-text-mute)] font-semibold mb-1.5">
+                  Fecha prevista
+                </label>
+                <input
+                  type="date"
+                  value={aviso.fecha_prevista ? aviso.fecha_prevista.slice(0, 10) : ''}
+                  onChange={(e) => void saveMeta({ fecha_prevista: e.target.value || null })}
+                  disabled={savingMeta}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm focus-ring focus:border-[var(--color-brand-400)] outline-none"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Prioridad y tipo */}
+          <section className="card p-5">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-mute)] mb-3">
+              Prioridad y tipo
+            </h3>
+            <div className="space-y-3">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[10px] uppercase tracking-wider text-[var(--color-text-mute)] font-semibold">Prioridad</span>
+                  <PrioridadBadge prioridad={aviso.prioridad} />
+                </div>
+                <select
+                  value={aviso.prioridad}
+                  onChange={(e) => void saveMeta({ prioridad: e.target.value as AvisoPrioridad })}
+                  disabled={savingMeta}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm focus-ring focus:border-[var(--color-brand-400)] outline-none"
+                >
+                  {prioridadOpts.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[var(--color-text-mute)] font-semibold mb-1.5">Tipo</label>
+                <select
+                  value={aviso.tipo}
+                  onChange={(e) => void saveMeta({ tipo: e.target.value as AvisoTipo })}
+                  disabled={savingMeta}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm focus-ring focus:border-[var(--color-brand-400)] outline-none"
+                >
+                  {tipoOpts.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+
+          {/* Importe */}
+          <section className="card p-5">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-mute)] mb-3">
+              Importe
+            </h3>
+            <dl className="space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <dt className="text-[var(--color-text-soft)]">Base imponible</dt>
+                <dd className="font-mono font-semibold">{fmtEur(lineasBase || aviso.total_sin_iva)}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-[var(--color-text-soft)]">IVA</dt>
+                <dd className="font-mono">{fmtEur(lineasIva || aviso.iva_aplicado)}</dd>
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border)]">
+                <dt className="font-bold">Total</dt>
+                <dd className="font-mono font-bold text-base">{fmtEur(lineasTotal || aviso.total_con_iva)}</dd>
+              </div>
+            </dl>
+          </section>
+        </aside>
+      </div>
+
+      <AsignarTecnicoModal
+        open={asignarOpen}
+        tecnicos={tecnicos}
+        initialSelected={
+          asignarSec ? aviso.tecnico_id_secundario : aviso.tecnico_id_principal
+        }
+        title={asignarSec ? 'Asignar técnico secundario' : 'Asignar técnico principal'}
+        onClose={() => setAsignarOpen(false)}
+        onConfirm={asignarTecnico}
+      />
+
+      <CompletarAvisoModal
+        open={completarOpen}
+        onClose={() => setCompletarOpen(false)}
+        onConfirm={completarConObservaciones}
+        defaultValue={aviso.trabajo_realizado}
+      />
+
+      <ComentarioModal
+        open={comentarioOpen}
+        onClose={() => setComentarioOpen(false)}
+        onConfirm={guardarComentario}
+      />
+
+      <PosponerVisitaModal
+        open={posponerOpen}
+        onClose={() => setPosponerOpen(false)}
+        fechaActual={aviso.fecha_prevista}
+        onConfirm={confirmarPosponer}
+      />
+    </div>
+  );
+};
+
+const BackButton = () => (
+  <Link
+    to="/avisos"
+    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-text-soft)] hover:text-[var(--color-text)] focus-ring rounded-lg px-1 py-1 -ml-1"
+  >
+    <ArrowLeft className="w-4 h-4" />
+    Volver a Avisos
+  </Link>
+);
+
+interface TransitionAction {
+  estado: AvisoEstado;
+  label: string;
+  icon: React.ReactNode;
+  cls: string;
+}
+
+const transitionsFor = (estado: AvisoEstado): TransitionAction[] => {
+  const list: TransitionAction[] = [];
+  if (estado === 'pendiente') {
+    list.push({
+      estado: 'asignado',
+      label: 'Asignar',
+      icon: <UserPlus className="w-4 h-4" />,
+      cls: 'brand-gradient text-white hover:opacity-95',
+    });
+  }
+  if (estado === 'asignado') {
+    list.push({
+      estado: 'en_curso',
+      label: 'Iniciar trabajo',
+      icon: <Play className="w-4 h-4" />,
+      cls: 'brand-gradient text-white hover:opacity-95',
+    });
+  }
+  if (estado === 'en_curso') {
+    list.push({
+      estado: 'completado',
+      label: 'Marcar completado',
+      icon: <CheckCircle2 className="w-4 h-4" />,
+      cls: 'bg-[var(--color-success)] text-white hover:opacity-90',
+    });
+  }
+  if (estado !== 'cancelado' && estado !== 'completado' && estado !== 'facturado') {
+    list.push({
+      estado: 'cancelado',
+      label: 'Cancelar',
+      icon: <XCircle className="w-4 h-4" />,
+      cls: 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger)]',
+    });
+  }
+  return list;
+};
+
+const Detail = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <div>
+    <div className="text-[10px] uppercase tracking-wider text-[var(--color-text-mute)] font-semibold mb-1">
+      {label}
+    </div>
+    <div className="text-sm">{children}</div>
+  </div>
+);
+
+const DetailSkeleton = () => (
+  <div className="space-y-6">
+    <div className="h-4 w-24 rounded bg-[var(--color-cream-3)] animate-pulse" />
+    <div className="h-9 w-1/2 rounded bg-[var(--color-cream-3)] animate-pulse" />
+    <div className="grid lg:grid-cols-3 gap-6">
+      <div className="lg:col-span-2 space-y-6">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div key={i} className="card p-6 space-y-3">
+            <div className="h-5 w-32 rounded bg-[var(--color-cream-3)] animate-pulse" />
+            <div className="h-3 w-full rounded bg-[var(--color-cream-3)] animate-pulse" />
+            <div className="h-3 w-2/3 rounded bg-[var(--color-cream-3)] animate-pulse" />
+          </div>
+        ))}
+      </div>
+      <aside className="space-y-6">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="card p-5 space-y-2">
+            <div className="h-3 w-20 rounded bg-[var(--color-cream-3)] animate-pulse" />
+            <div className="h-9 w-full rounded bg-[var(--color-cream-3)] animate-pulse" />
+          </div>
+        ))}
+      </aside>
+    </div>
+  </div>
+);
+
+export default AvisoDetalle;

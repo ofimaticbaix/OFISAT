@@ -35,20 +35,20 @@ const Login = () => {
 
         <div className="relative z-10 max-w-md">
           <span className="inline-block text-xs font-bold uppercase tracking-widest text-[var(--color-brand-700)] mb-4 bg-[var(--color-brand-100)] px-3 py-1 rounded-full">
-            Servicio técnico moderno
+            Plataforma de gestión
           </span>
           <h1 className="text-4xl font-bold text-[var(--color-text)] leading-tight mb-4">
-            Tu servicio técnico,<br />
-            sin formularios de los 90.
+            Gestión profesional<br />
+            de servicios técnicos.
           </h1>
           <p className="text-[var(--color-text-soft)] text-lg">
-            Avisos, técnicos, dispatch y facturación en un solo sitio. Cálido como una
-            charla en la oficina, potente como un ERP.
+            Avisos, técnicos, planificación y facturación en una única plataforma
+            diseñada para empresas de servicios técnicos.
           </p>
         </div>
 
         <div className="relative z-10 text-sm text-[var(--color-text-soft)]">
-          © 2026 OFISAT · Hecho con cariño en España 🇪🇸
+          © 2026 OFISAT — Plataforma de gestión para empresas de servicios técnicos.
         </div>
 
         {/* Blobs decorativos */}
@@ -71,9 +71,9 @@ const Login = () => {
             <Logo size={32} />
           </div>
 
-          <h2 className="text-2xl font-bold mb-1">¡Hola de nuevo!</h2>
+          <h2 className="text-2xl font-bold mb-1">Iniciar sesión</h2>
           <p className="text-sm text-[var(--color-text-soft)] mb-8">
-            Accede a tu cuenta de OFISAT.
+            Introduce tus credenciales para acceder a la plataforma.
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -84,7 +84,7 @@ const Login = () => {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-2.5 border border-[var(--color-border)] rounded-xl focus-ring bg-[var(--color-surface)] placeholder:text-[var(--color-text-mute)]"
+                className="w-full px-4 py-3 border-2 border-stone-300 rounded-xl bg-[var(--color-surface)] placeholder:text-[var(--color-text-mute)] text-[var(--color-text)] shadow-sm transition-all hover:border-stone-400 focus:border-[var(--color-brand-500)] focus:outline-none focus:ring-4 focus:ring-[var(--color-brand-100)]"
                 placeholder="tu@empresa.com"
                 autoComplete="email"
               />
@@ -105,7 +105,7 @@ const Login = () => {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-4 py-2.5 border border-[var(--color-border)] rounded-xl focus-ring bg-[var(--color-surface)]"
+                className="w-full px-4 py-3 border-2 border-stone-300 rounded-xl bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm transition-all hover:border-stone-400 focus:border-[var(--color-brand-500)] focus:outline-none focus:ring-4 focus:ring-[var(--color-brand-100)]"
                 autoComplete="current-password"
               />
             </div>
@@ -130,11 +130,8 @@ const Login = () => {
             </button>
           </form>
 
-          <p className="text-xs text-[var(--color-text-mute)] mt-6 text-center">
-            ¿Aún no tienes cuenta?{' '}
-            <a className="text-[var(--color-brand-700)] font-semibold hover:underline" href="#">
-              Habla con tu administrador
-            </a>
+          <p className="text-sm text-[var(--color-text-soft)] mt-6 text-center">
+            ¿Necesitas acceso? Contacta con el administrador de tu organización.
           </p>
         </div>
       </div>

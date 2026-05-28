@@ -16,8 +16,9 @@
   --color-cream-2:   #fbf6ec;
   --color-cream-3:   #f4ead7;
   --color-surface:   #ffffff;
-  --color-border:    #f1e4cf;
-  --color-border-2:  #e8d6b7;
+  /* Bordes: alto contraste para que líneas y campos resalten a simple vista */
+  --color-border:    #a8a29e;  /* stone-400 — separaciones claras (cards, tablas) */
+  --color-border-2:  #44403c;  /* stone-700 — inputs y bordes accionables (muy visibles) */
 
   /* ── Text (stone family, warmer than slate) ─── */
   --color-text:      #1c1917;
@@ -71,6 +72,58 @@
     font-family: inherit;
   }
 
+  /* ── Input fields: borde fuerte visible por defecto ───────────
+     Aplica a todos los inputs/selects/textareas de la app salvo los
+     que tengan el atributo data-bare (toggles, búsquedas inline...). */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([data-bare]),
+  select:not([data-bare]),
+  textarea:not([data-bare]) {
+    background-color: #ffffff;
+    border: 2px solid #44403c;          /* stone-700: borde fuerte, contraste alto */
+    border-radius: 0.625rem;
+    padding: 0.6875rem 0.9375rem;
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    color: var(--color-text);
+    box-shadow: 0 1px 2px rgba(31, 22, 0, 0.06);
+    transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+    width: 100%;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([data-bare]):hover:not(:disabled),
+  select:not([data-bare]):hover:not(:disabled),
+  textarea:not([data-bare]):hover:not(:disabled) {
+    border-color: #1c1917;              /* stone-900 — casi negro en hover */
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([data-bare]):focus,
+  select:not([data-bare]):focus,
+  textarea:not([data-bare]):focus {
+    outline: none;
+    border-color: var(--color-brand-600);
+    box-shadow: 0 0 0 4px var(--color-brand-200);
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([data-bare]):disabled,
+  select:not([data-bare]):disabled,
+  textarea:not([data-bare]):disabled {
+    background-color: #f5f5f4;
+    border-color: #a8a29e;
+    color: var(--color-text-mute);
+    cursor: not-allowed;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-text-mute);
+  }
+
+  /* Labels — un poco más fuertes por defecto */
+  label {
+    color: var(--color-text);
+    font-weight: 600;
+  }
+
   ::selection {
     background: var(--color-brand-100);
     color: var(--color-brand-900);
@@ -78,12 +131,12 @@
 }
 
 @layer utilities {
-  /* Tarjetas con sombra cálida muy sutil */
+  /* Tarjetas: borde claro + sombra perceptible que separa del fondo crema */
   .card {
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: 1rem;
-    box-shadow: 0 1px 2px rgba(31, 22, 0, 0.04), 0 4px 10px -4px rgba(31, 22, 0, 0.04);
+    box-shadow: 0 1px 3px rgba(31, 22, 0, 0.08), 0 8px 20px -8px rgba(31, 22, 0, 0.10);
   }
 
   .card-soft {
