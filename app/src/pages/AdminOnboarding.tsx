@@ -103,8 +103,20 @@ const AdminOnboarding = () => {
         },
       );
       if (invokeErr) {
-        const body = (invokeErr as { context?: { error?: string } }).context;
-        throw new Error(body?.error ?? invokeErr.message);
+        // FunctionsHttpError.context es el Response real — hay que await .json()
+        // para acceder al body. invokeErr.message es genérico ("Edge Function
+        // returned a non-2xx status code"), no útil para el usuario.
+        const ctx = (invokeErr as { context?: Response }).context;
+        let serverMsg: string | null = null;
+        if (ctx && typeof ctx.json === 'function') {
+          try {
+            const parsed = (await ctx.clone().json()) as { error?: string };
+            serverMsg = parsed?.error ?? null;
+          } catch {
+            // ignora si no es JSON parseable
+          }
+        }
+        throw new Error(serverMsg ?? invokeErr.message ?? 'Error desconocido');
       }
       if (!data?.ok) {
         throw new Error(data?.error ?? 'No se pudo crear la organización');

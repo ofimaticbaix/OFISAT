@@ -30,22 +30,35 @@ interface CreateOrgPayload {
   provincia?: string | null;
 }
 
-const CORS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+const ALLOWED_ORIGINS = new Set([
+  'https://ofisat.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:4173',
+]);
+
+const corsHeaders = (req: Request): Record<string, string> => {
+  const origin = req.headers.get('Origin') ?? '';
+  return {
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.has(origin) ? origin : 'https://ofisat.vercel.app',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  };
 };
 
-const json = (status: number, body: unknown): Response =>
+const json = (req: Request, status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, 'content-type': 'application/json' },
+    headers: { ...corsHeaders(req), 'content-type': 'application/json' },
   });
 
+// Slugify: NFD + strip combining marks (U+0300–U+036F, Unicode block
+// "Combining Diacritical Marks") + slug-safe charset. Escape Unicode
+// explícito para evitar problemas si un editor altera bytes RAW.
 const slugify = (s: string): string =>
   s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)+/g, '')
@@ -55,14 +68,14 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS });
   }
-  if (req.method !== 'POST') return json(405, { error: 'Method not allowed' });
+  if (req.method !== 'POST') return json(req, 405, { error: 'Method not allowed' });
 
   // ── 1. Parse + valida payload ───────────────────────────────
   let payload: CreateOrgPayload;
   try {
     payload = (await req.json()) as CreateOrgPayload;
   } catch {
-    return json(400, { error: 'Body JSON no válido' });
+    return json(req, 400, { error: 'Body JSON no válido' });
   }
 
   const orgName = payload.org_name?.trim();
@@ -72,29 +85,29 @@ Deno.serve(async (req: Request) => {
   const adminApellidos = payload.admin_apellidos?.trim() || null;
 
   if (!orgName || orgName.length < 2) {
-    return json(400, { error: 'Nombre de empresa requerido' });
+    return json(req, 400, { error: 'Nombre de empresa requerido' });
   }
   if (!orgCif || orgCif.length < 1) {
-    return json(400, { error: 'CIF requerido' });
+    return json(req, 400, { error: 'CIF requerido' });
   }
   if (!adminEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(adminEmail)) {
-    return json(400, { error: 'Email del admin no válido' });
+    return json(req, 400, { error: 'Email del admin no válido' });
   }
   if (!adminNombre || adminNombre.length < 2) {
-    return json(400, { error: 'Nombre del admin requerido' });
+    return json(req, 400, { error: 'Nombre del admin requerido' });
   }
 
   // ── 2. Verifica que el caller es superadmin ─────────────────
   const authHeader = req.headers.get('Authorization') ?? '';
   if (!authHeader.startsWith('Bearer ')) {
-    return json(401, { error: 'Falta token de autenticación' });
+    return json(req, 401, { error: 'Falta token de autenticación' });
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
   if (!supabaseUrl || !anonKey || !serviceKey) {
-    return json(500, { error: 'Función mal configurada (env vars)' });
+    return json(req, 500, { error: 'Función mal configurada (env vars)' });
   }
 
   // Verifica identidad del caller con su JWT.
@@ -103,7 +116,7 @@ Deno.serve(async (req: Request) => {
   });
   const { data: userData, error: userErr } = await userClient.auth.getUser();
   if (userErr || !userData.user) {
-    return json(401, { error: 'Token inválido o expirado' });
+    return json(req, 401, { error: 'Token inválido o expirado' });
   }
   const callerEmail = userData.user.email;
 
@@ -118,7 +131,7 @@ Deno.serve(async (req: Request) => {
     .eq('email', callerEmail)
     .maybeSingle();
   if (!superRow) {
-    return json(403, { error: 'Solo un superadmin puede crear organizaciones' });
+    return json(req, 403, { error: 'Solo un superadmin puede crear organizaciones' });
   }
 
   // ── 3. Reject if email already used by an existing profile ──
@@ -128,43 +141,51 @@ Deno.serve(async (req: Request) => {
     .eq('email', adminEmail)
     .maybeSingle();
   if (existingProfile) {
-    return json(409, {
+    return json(req, 409, {
       error: 'El email del admin ya pertenece a una organización existente.',
     });
   }
 
-  // ── 4. Slug único para la org ────────────────────────────────
+  // ── 4. Slug único + crear org (retry sobre 23505 unique_violation) ──
+  // El bucle resuelve TOCTOU: si dos llamadas concurrentes pasan la
+  // verificación de unicidad, la 2ª choca contra el UNIQUE constraint
+  // de slug y aquí reintentamos con un sufijo nuevo.
   const baseSlug = slugify(orgName);
   let slug = baseSlug;
-  for (let i = 0; i < 30; i++) {
-    const { data: clash } = await admin
+  let orgRow: { id: string } | null = null;
+  let orgErrLast: { code?: string; message?: string } | null = null;
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await admin
       .from('organizations')
+      .insert({
+        slug,
+        name: orgName,
+        cif: orgCif,
+        direccion: payload.direccion ?? null,
+        cp: payload.cp ?? null,
+        poblacion: payload.poblacion ?? null,
+        provincia: payload.provincia ?? null,
+        // plan/trial_ends_at usan los defaults (trial, +14d).
+      })
       .select('id')
-      .eq('slug', slug)
-      .maybeSingle();
-    if (!clash) break;
+      .single();
+    if (!error && data) {
+      orgRow = data as { id: string };
+      break;
+    }
+    orgErrLast = error as { code?: string; message?: string };
+    // 23505 = unique_violation (slug colisión)
+    if (error?.code !== '23505') break;
     slug = `${baseSlug}-${Math.floor(Math.random() * 9000 + 1000)}`;
   }
 
-  // ── 5. Crea la organización ──────────────────────────────────
-  const { data: orgRow, error: orgErr } = await admin
-    .from('organizations')
-    .insert({
-      slug,
-      name: orgName,
-      cif: orgCif,
-      direccion: payload.direccion ?? null,
-      cp: payload.cp ?? null,
-      poblacion: payload.poblacion ?? null,
-      provincia: payload.provincia ?? null,
-      // plan/trial_ends_at quedan con sus defaults (trial, +14d).
-    })
-    .select()
-    .single();
-  if (orgErr || !orgRow) {
-    return json(500, { error: `No se pudo crear la organización: ${orgErr?.message ?? 'desconocido'}` });
+  if (!orgRow) {
+    return json(req, 500, {
+      error: `No se pudo crear la organización: ${orgErrLast?.message ?? 'desconocido'}`,
+    });
   }
-  const orgId = orgRow.id as string;
+  const orgId = orgRow.id;
 
   // ── 6. Invita al admin por email ────────────────────────────
   const siteUrl = Deno.env.get('SITE_URL') ?? 'https://ofisat.vercel.app';
@@ -180,21 +201,31 @@ Deno.serve(async (req: Request) => {
 
   if (inviteErr || !inviteData.user) {
     // Si ya existe en auth.users (pero sin profile — comprobado arriba),
-    // lo localizamos.
+    // lo localizamos POR EMAIL directamente (sin paginar listUsers, que
+    // por defecto solo trae 50 y falla en cuanto la BD crece).
     const msg = inviteErr?.message ?? '';
     if (/already (registered|exists)/i.test(msg)) {
-      const { data: userList } = await admin.auth.admin.listUsers();
-      const found = userList?.users.find((u: any) => u.email === adminEmail);
+      // getUserByEmail vive en supabase-js >= 2.43; usamos `as any` para
+      // sobrevivir si el runtime es más viejo (entonces null y caemos a error).
+      let found: { id: string } | null = null;
+      try {
+        const res = await (admin.auth.admin as any).getUserByEmail?.(adminEmail);
+        found = res?.data?.user ?? null;
+      } catch (e) {
+        console.error('[create-org] getUserByEmail crashed:', e);
+      }
       if (!found) {
-        // Rollback org y abortar
-        await admin.from('organizations').delete().eq('id', orgId);
-        return json(500, { error: 'Email ya registrado pero no se pudo localizar el user' });
+        const rb = await admin.from('organizations').delete().eq('id', orgId);
+        if (rb.error) console.error('[create-org] rollback org failed:', rb.error);
+        return json(req, 500, {
+          error: 'Email ya registrado pero no se pudo localizar el usuario en auth.users',
+        });
       }
       adminUserId = found.id;
     } else {
-      // Rollback org
-      await admin.from('organizations').delete().eq('id', orgId);
-      return json(500, { error: `No se pudo invitar al admin: ${msg || 'desconocido'}` });
+      const rb = await admin.from('organizations').delete().eq('id', orgId);
+      if (rb.error) console.error('[create-org] rollback org failed:', rb.error);
+      return json(req, 500, { error: `No se pudo invitar al admin: ${msg || 'desconocido'}` });
     }
   } else {
     adminUserId = inviteData.user.id;
@@ -210,13 +241,23 @@ Deno.serve(async (req: Request) => {
     role: 'admin',
   });
   if (profErr) {
-    // Rollback: borrar user y org
-    if (adminUserId) await admin.auth.admin.deleteUser(adminUserId).catch(() => {});
-    await admin.from('organizations').delete().eq('id', orgId);
-    return json(500, { error: `No se pudo crear el perfil admin: ${profErr.message}` });
+    // Rollback en orden inverso: profile (no creado), user invitado, org.
+    // Logueamos cada fallo de rollback para que sea inspeccionable en Edge
+    // Function logs — silenciar aquí dejaría orphans imposibles de detectar.
+    if (adminUserId) {
+      try {
+        const { error: delUserErr } = await admin.auth.admin.deleteUser(adminUserId);
+        if (delUserErr) console.error('[create-org] rollback user failed:', delUserErr);
+      } catch (e) {
+        console.error('[create-org] rollback user threw:', e);
+      }
+    }
+    const rb = await admin.from('organizations').delete().eq('id', orgId);
+    if (rb.error) console.error('[create-org] rollback org failed:', rb.error);
+    return json(req, 500, { error: `No se pudo crear el perfil admin: ${profErr.message}` });
   }
 
-  return json(200, {
+  return json(req, 200, {
     ok: true,
     org_id: orgId,
     org_slug: slug,

@@ -78,9 +78,18 @@ const loadProfileAndOrg = async (userId: string) => {
   // Cargar flag isSuperadmin (operador interno de OFISAT).
   // Llama a la función SQL is_superadmin() — silenciosa si falla (false por defecto).
   try {
-    const { data: superFlag } = await supabase.rpc('is_superadmin');
+    const { data: superFlag, error: rpcErr } = await supabase.rpc('is_superadmin');
+    if (rpcErr) {
+      // Si la función aún no está aplicada en BD (migración 0017 no ejecutada),
+      // Supabase responde 404. Logueamos warn para que sea fácil de debugear.
+      console.warn(
+        '[OFISAT] is_superadmin() no disponible — ¿migración 0017 aplicada?',
+        rpcErr.message,
+      );
+    }
     useAuthStore.getState().setIsSuperadmin(superFlag === true);
-  } catch {
+  } catch (e) {
+    console.warn('[OFISAT] is_superadmin() crash:', e);
     useAuthStore.getState().setIsSuperadmin(false);
   }
 };

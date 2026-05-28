@@ -55,10 +55,19 @@ const InviteModal = ({ open, onClose, onInvited, onError }: InviteModalProps) =>
       });
 
       if (error) {
-        // Errores de Supabase Functions ya vienen con mensaje útil.
-        // Si el body tiene un campo `error`, preferirlo.
-        const body = (error as { context?: { error?: string } }).context;
-        throw new Error(body?.error ?? error.message ?? 'Error desconocido');
+        // FunctionsHttpError.context es el Response real — hay que await
+        // .clone().json() para acceder al body { error: '...' }.
+        const ctx = (error as { context?: Response }).context;
+        let serverMsg: string | null = null;
+        if (ctx && typeof ctx.json === 'function') {
+          try {
+            const parsed = (await ctx.clone().json()) as { error?: string };
+            serverMsg = parsed?.error ?? null;
+          } catch {
+            // ignore
+          }
+        }
+        throw new Error(serverMsg ?? error.message ?? 'Error desconocido');
       }
       if (!data?.ok) {
         throw new Error(data?.error ?? 'No se pudo invitar al usuario');
