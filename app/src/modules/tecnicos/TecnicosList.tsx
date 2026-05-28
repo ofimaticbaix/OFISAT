@@ -22,7 +22,6 @@ type RoleFilter = Role | 'all';
 const TecnicosList = () => {
   // ── Auth context ──────────────────────────────────────────────
   const profile = useAuthStore((s) => s.profile);
-  const orgId = useAuthStore((s) => s.organization?.id ?? null);
   const currentUserId = profile?.id ?? null;
   const isAdmin = profile?.role === 'admin';
   const isSupervisor = profile?.role === 'supervisor';
@@ -287,15 +286,12 @@ const TecnicosList = () => {
 
       <InviteModal
         open={inviteOpen}
-        orgId={orgId}
         onClose={() => setInviteOpen(false)}
-        onSubmitted={() =>
-          pushToast(
-            'info',
-            'Funcionalidad de invitación por email en preparación. Sigue los pasos del modal para crear la cuenta manualmente.',
-            6000,
-          )
-        }
+        onInvited={(email) => {
+          pushToast('success', `Invitación enviada a ${email}.`);
+          void fetchData();
+        }}
+        onError={(msg) => pushToast('error', msg)}
       />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />

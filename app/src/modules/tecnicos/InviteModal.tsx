@@ -1,196 +1,179 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Check, Copy, MailPlus } from 'lucide-react';
+import { CheckCircle2, Loader2, MailPlus } from 'lucide-react';
 import Modal from './Modal';
 import { ROLE_LABELS, ROLE_ORDER, inviteSchema, type InviteValues } from './schemas';
+import { supabase } from '../../lib/supabase';
 
 interface InviteModalProps {
   open: boolean;
-  orgId: string | null;
   onClose: () => void;
-  /**
-   * Callback al "enviar". Como el envío real por email todavía no está
-   * implementado, el modal pasa a modo "SQL manual" y notifica al padre.
-   */
-  onSubmitted: (values: InviteValues) => void;
+  /** Se llama tras invitación exitosa para que el listado se refresque. */
+  onInvited: (email: string) => void;
+  /** Se llama si hay error (toast en padre). */
+  onError: (message: string) => void;
 }
 
-const escapeSql = (raw: string): string => raw.replace(/'/g, "''");
-
-const InviteModal = ({ open, orgId, onClose, onSubmitted }: InviteModalProps) => {
-  const [submitted, setSubmitted] = useState(false);
-  const [copied, setCopied] = useState(false);
+const InviteModal = ({ open, onClose, onInvited, onError }: InviteModalProps) => {
+  const [submitting, setSubmitting] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
 
   const {
     register,
     handleSubmit,
     reset,
-    watch,
-    formState: { errors, isSubmitting },
+    formState: { errors },
   } = useForm<InviteValues>({
     resolver: zodResolver(inviteSchema),
     defaultValues: { email: '', nombre: '', apellidos: '', role: 'tecnico' },
   });
 
-  // Resetear estado cada vez que se abre.
   useEffect(() => {
     if (open) {
       reset({ email: '', nombre: '', apellidos: '', role: 'tecnico' });
-      setSubmitted(false);
-      setCopied(false);
+      setSubmitting(false);
+      setDone(null);
     }
   }, [open, reset]);
 
-  const values = watch();
-
-  const sql = useMemo(() => {
-    const email = escapeSql(values.email?.trim() ?? '');
-    const nombre = escapeSql(values.nombre?.trim() ?? '');
-    const apellidos = values.apellidos?.trim();
-    const apellidosSql = apellidos ? `'${escapeSql(apellidos)}'` : 'null';
-    const role = values.role ?? 'tecnico';
-    const org = orgId ?? '<org_id>';
-    return [
-      'insert into public.profiles (id, org_id, email, nombre, apellidos, role)',
-      `values ('<user_id>', '${escapeSql(org)}', '${email}', '${nombre}', ${apellidosSql}, '${role}');`,
-    ].join('\n');
-  }, [values.email, values.nombre, values.apellidos, values.role, orgId]);
-
-  const onSubmit = handleSubmit((vals) => {
-    setSubmitted(true);
-    onSubmitted(vals);
-  });
-
-  const copySql = async () => {
+  const onSubmit = handleSubmit(async (values) => {
+    setSubmitting(true);
     try {
-      await navigator.clipboard.writeText(sql);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Silenciar — algunos navegadores rechazan clipboard sin gesto del usuario.
+      const { data, error } = await supabase.functions.invoke<{
+        ok: boolean;
+        message: string;
+        reinvited?: boolean;
+        error?: string;
+      }>('invite-user', {
+        body: {
+          email: values.email.trim().toLowerCase(),
+          nombre: values.nombre.trim(),
+          apellidos: values.apellidos?.trim() || null,
+          role: values.role,
+        },
+      });
+
+      if (error) {
+        // Errores de Supabase Functions ya vienen con mensaje útil.
+        // Si el body tiene un campo `error`, preferirlo.
+        const body = (error as { context?: { error?: string } }).context;
+        throw new Error(body?.error ?? error.message ?? 'Error desconocido');
+      }
+      if (!data?.ok) {
+        throw new Error(data?.error ?? 'No se pudo invitar al usuario');
+      }
+
+      setDone(data.message);
+      onInvited(values.email);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo enviar la invitación';
+      onError(message);
+    } finally {
+      setSubmitting(false);
     }
-  };
+  });
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={submitting ? () => undefined : onClose}
       title="Invitar miembro al equipo"
-      description="Crea una nueva cuenta para tu organización."
+      description="Recibirá un email para fijar su contraseña y acceder a la organización."
       size="lg"
     >
-      <form onSubmit={onSubmit} className="space-y-5">
-        <Field label="Email" error={errors.email?.message} required>
-          <input
-            type="email"
-            autoComplete="email"
-            placeholder="nombre@empresa.com"
-            disabled={submitted}
-            className={inputCls(!!errors.email)}
-            {...register('email')}
-          />
-        </Field>
-
-        <div className="grid sm:grid-cols-2 gap-4">
-          <Field label="Nombre" error={errors.nombre?.message} required>
-            <input
-              type="text"
-              autoComplete="given-name"
-              disabled={submitted}
-              className={inputCls(!!errors.nombre)}
-              {...register('nombre')}
-            />
-          </Field>
-          <Field label="Apellidos" error={errors.apellidos?.message}>
-            <input
-              type="text"
-              autoComplete="family-name"
-              disabled={submitted}
-              className={inputCls(!!errors.apellidos)}
-              {...register('apellidos')}
-            />
-          </Field>
-        </div>
-
-        <Field label="Rol" error={errors.role?.message}>
-          <select disabled={submitted} className={inputCls(!!errors.role)} {...register('role')}>
-            {ROLE_ORDER.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABELS[r]}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        {submitted ? (
-          <div className="space-y-3">
-            <div className="card-soft p-4 text-sm text-[var(--color-text-soft)] space-y-2">
-              <p className="font-semibold text-[var(--color-text)]">
-                Funcionalidad de invitación por email en preparación.
-              </p>
-              <p>
-                De momento, crea el usuario manualmente en el dashboard de Supabase Auth y luego
-                ejecuta este SQL sustituyendo <code className="font-mono">&lt;user_id&gt;</code> por
-                el ID generado.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[var(--color-border-2)] overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-2 bg-[var(--color-cream-2)] border-b border-[var(--color-border)]">
-                <span className="text-xs uppercase tracking-wider font-semibold text-[var(--color-text-mute)]">
-                  SQL a ejecutar
-                </span>
-                <button
-                  type="button"
-                  onClick={copySql}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-brand-700)] hover:text-[var(--color-brand-600)] focus-ring rounded-md px-2 py-1"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
-                      Copiado
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" strokeWidth={2.5} />
-                      Copiar SQL
-                    </>
-                  )}
-                </button>
-              </div>
-              <pre className="p-4 text-xs font-mono whitespace-pre-wrap break-words text-[var(--color-text)] bg-[var(--color-surface)] overflow-x-auto">
-                {sql}
-              </pre>
-            </div>
+      {done ? (
+        <div className="space-y-4 text-center py-6">
+          <div className="mx-auto w-14 h-14 rounded-2xl bg-[var(--color-success-soft)] text-[var(--color-success)] grid place-items-center">
+            <CheckCircle2 className="w-7 h-7" strokeWidth={2.25} />
           </div>
-        ) : null}
-
-        <div className="flex items-center justify-end gap-2 pt-2">
+          <h3 className="font-bold text-lg">Invitación enviada</h3>
+          <p className="text-sm text-[var(--color-text-soft)] max-w-md mx-auto">{done}</p>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-sm font-semibold hover:bg-[var(--color-cream-2)] focus-ring"
+            className="brand-gradient text-white font-semibold px-5 py-2.5 rounded-xl shadow-sm hover:opacity-95 transition-opacity focus-ring"
           >
-            {submitted ? 'Cerrar' : 'Cancelar'}
+            Hecho
           </button>
-          {submitted ? null : (
+        </div>
+      ) : (
+        <form onSubmit={onSubmit} className="space-y-5">
+          <Field label="Email" error={errors.email?.message} required>
+            <input
+              type="email"
+              autoComplete="email"
+              placeholder="nombre@empresa.com"
+              disabled={submitting}
+              className={inputCls(!!errors.email)}
+              {...register('email')}
+            />
+          </Field>
+
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="Nombre" error={errors.nombre?.message} required>
+              <input
+                type="text"
+                autoComplete="given-name"
+                disabled={submitting}
+                className={inputCls(!!errors.nombre)}
+                {...register('nombre')}
+              />
+            </Field>
+            <Field label="Apellidos" error={errors.apellidos?.message}>
+              <input
+                type="text"
+                autoComplete="family-name"
+                disabled={submitting}
+                className={inputCls(!!errors.apellidos)}
+                {...register('apellidos')}
+              />
+            </Field>
+          </div>
+
+          <Field label="Rol" error={errors.role?.message}>
+            <select disabled={submitting} className={inputCls(!!errors.role)} {...register('role')}>
+              {ROLE_ORDER.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABELS[r]}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <p className="text-xs text-[var(--color-text-mute)]">
+            El nuevo miembro recibirá un email con un enlace para crear su contraseña y empezar a usar OFISAT.
+          </p>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--color-border)]">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={submitting}
+              className="px-4 py-2 rounded-xl text-sm font-semibold hover:bg-[var(--color-cream-2)] focus-ring disabled:opacity-60"
+            >
+              Cancelar
+            </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={submitting}
               className="inline-flex items-center gap-2 brand-gradient text-white font-semibold px-5 py-2 rounded-xl shadow-sm hover:opacity-95 transition-opacity focus-ring disabled:opacity-60"
             >
-              <MailPlus className="w-4 h-4" strokeWidth={2.5} />
-              Generar invitación
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <MailPlus className="w-4 h-4" strokeWidth={2.5} />
+              )}
+              {submitting ? 'Enviando…' : 'Enviar invitación'}
             </button>
-          )}
-        </div>
-      </form>
+          </div>
+        </form>
+      )}
     </Modal>
   );
 };
 
-// ── Helpers locales ──────────────────────────────────────────────
+// ── Helpers ──────────────────────────────────────────────────
 
 interface FieldProps {
   label: string;
