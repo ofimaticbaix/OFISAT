@@ -108,6 +108,8 @@ create index if not exists avisos_maquina_id_idx on public.avisos(maquina_id);
 
 -- ───────────────────────────────────────────────────────────────
 -- 0016 — organizations columnas fiscales
+-- NOTA: el CHECK de facturas_iva_default lo añadimos por separado
+-- envuelto en DO $$ para que no falle si ya existe (re-ejecuciones).
 -- ───────────────────────────────────────────────────────────────
 alter table public.organizations
   add column if not exists direccion text,
@@ -122,8 +124,22 @@ alter table public.organizations
   add column if not exists pie_factura text,
   add column if not exists avisos_serie_default text not null default 'A',
   add column if not exists facturas_serie_default text not null default 'F',
-  add column if not exists facturas_iva_default numeric(4,2) not null default 21.00
-    check (facturas_iva_default >= 0 and facturas_iva_default <= 100);
+  add column if not exists facturas_iva_default numeric(4,2) not null default 21.00;
+
+-- CHECK constraint del IVA — añadido condicionalmente.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'organizations_facturas_iva_default_check'
+       or (conrelid = 'public.organizations'::regclass
+           and pg_get_constraintdef(oid) like '%facturas_iva_default >= 0%')
+  ) then
+    alter table public.organizations
+      add constraint organizations_facturas_iva_default_check
+      check (facturas_iva_default >= 0 and facturas_iva_default <= 100);
+  end if;
+end $$;
 
 -- ───────────────────────────────────────────────────────────────
 -- 0017 — superadmins + is_superadmin()

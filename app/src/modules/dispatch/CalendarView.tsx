@@ -66,26 +66,32 @@ const ESTADO_COLOR: Record<string, { bg: string; text: string; border: string }>
   cancelado:   { bg: '#fee2e2', text: '#7f1d1d', border: '#ef4444' }, // red
 };
 
+// Parsea "HH:MM" o "HH:MM:SS" → [hour, minute] con guard contra NaN.
+const parseHHMM = (s: string | null, fallback: [number, number]): [number, number] => {
+  if (!s) return fallback;
+  const [hRaw, mRaw] = s.split(':');
+  const h = Number(hRaw);
+  const m = Number(mRaw);
+  return [
+    Number.isFinite(h) ? h : fallback[0],
+    Number.isFinite(m) ? m : fallback[1],
+  ];
+};
+
 const buildEvents = (avisos: AvisoWithRelations[]): CalendarEvent[] => {
   return avisos
     .filter((a) => a.fecha_prevista)
     .map((a) => {
-      // Si no hay hora_inicio, asumimos 9:00. Duración default = 1h.
-      const baseDate = new Date(a.fecha_prevista as string);
-      const start = new Date(baseDate);
-      if (a.hora_inicio) {
-        const [h, m] = a.hora_inicio.split(':').map(Number);
-        start.setHours(h ?? 9, m ?? 0, 0, 0);
-      } else {
-        start.setHours(9, 0, 0, 0);
-      }
-      const end = new Date(start);
-      if (a.hora_fin) {
-        const [h, m] = a.hora_fin.split(':').map(Number);
-        end.setHours(h ?? 10, m ?? 0, 0, 0);
-      } else {
-        end.setHours(start.getHours() + 1);
-      }
+      // CRÍTICO: `fecha_prevista` es un DATE de Postgres ("YYYY-MM-DD").
+      // `new Date("YYYY-MM-DD")` lo parsea como UTC midnight, así que
+      // usuarios al oeste de UTC ven el evento el día anterior. Forzamos
+      // construcción LOCAL component-by-component.
+      const dateStr = (a.fecha_prevista as string).slice(0, 10);
+      const [yy, mm, dd] = dateStr.split('-').map(Number);
+      const [sh, sm] = parseHHMM(a.hora_inicio ?? null, [9, 0]);
+      const [eh, em] = parseHHMM(a.hora_fin ?? null, [sh + 1, sm]);
+      const start = new Date(yy, mm - 1, dd, sh, sm, 0, 0);
+      const end = new Date(yy, mm - 1, dd, eh, em, 0, 0);
 
       const cliente = a.cliente?.razon_social ?? 'Sin cliente';
       const title = `${a.serie}-${a.numero} · ${cliente}`;
@@ -154,14 +160,10 @@ const CalendarView = ({
         resourceTitleAccessor={(r: { resourceTitle: string }) => r.resourceTitle}
         view={view as View}
         date={date}
-        onView={() => {
-          /* controlado desde fuera; no-op */
-        }}
         onNavigate={(newDate) => onNavigate(newDate)}
         onSelectEvent={(event) => navigate(`/avisos/${(event as CalendarEvent).id}`)}
         onDrillDown={(d) => onSwitchToDay(d)}
         eventPropGetter={eventPropGetter}
-        defaultView={Views.DAY}
         views={[Views.DAY, Views.MONTH]}
         step={30}
         timeslots={2}
