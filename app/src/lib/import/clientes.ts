@@ -52,7 +52,7 @@ export const REQUIRED_FIELDS: ClienteField[] = [
 const normalize = (s: string): string =>
   s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[\s_\-./]+/g, '')
     .trim();
@@ -83,11 +83,22 @@ export interface ParsedFile {
   filename: string;
 }
 
+// Límites duros para evitar congelar el main thread o spamear la BD.
+const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_ROWS = 10_000;
+const MAX_CELL_CHARS = 1_000;
+
+const truncateCell = (s: string): string =>
+  s.length > MAX_CELL_CHARS ? s.slice(0, MAX_CELL_CHARS) : s;
+
 const parseCsvText = (text: string): string[][] => {
+  // Strip BOM si está presente (Excel for Mac, exports de Windows).
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   // CSV simple: respeta comillas, separa por coma o punto y coma.
   const sep = (text.match(/;/g)?.length ?? 0) > (text.match(/,/g)?.length ?? 0) ? ';' : ',';
   const out: string[][] = [];
-  for (const raw of text.split(/\r?\n/)) {
+  // Acepta CR, LF y CRLF (Excel for Mac usa solo CR).
+  for (const raw of text.split(/\r\n|\r|\n/)) {
     if (!raw.length && out.length) continue;
     const row: string[] = [];
     let inQuote = false;
@@ -105,7 +116,7 @@ const parseCsvText = (text: string): string[][] => {
       }
     }
     row.push(cur);
-    out.push(row.map((c) => c.trim()));
+    out.push(row.map((c) => truncateCell(c.trim())));
   }
   // Filtrar filas totalmente vacías al final
   while (out.length && out[out.length - 1].every((c) => c === '')) out.pop();
@@ -113,35 +124,47 @@ const parseCsvText = (text: string): string[][] => {
 };
 
 export const parseFile = async (file: File): Promise<ParsedFile> => {
+  // Guard de tamaño: archivos absurdos pueden congelar el navegador.
+  if (file.size > MAX_FILE_BYTES) {
+    throw new Error(
+      `El archivo pesa ${(file.size / 1024 / 1024).toFixed(1)} MB. Límite: ${MAX_FILE_BYTES / 1024 / 1024} MB.`,
+    );
+  }
+
   const name = file.name.toLowerCase();
+  let rows: string[][];
+
   if (name.endsWith('.csv') || name.endsWith('.txt') || file.type.includes('csv')) {
     const text = await file.text();
-    return { rows: parseCsvText(text), filename: file.name };
-  }
-  if (name.endsWith('.xlsx') || file.type.includes('spreadsheet') || file.type.includes('excel')) {
-    // Subpath import obligatorio (el package no tiene "." en exports).
+    rows = parseCsvText(text);
+  } else if (name.endsWith('.xlsx') || file.type.includes('spreadsheet') || file.type.includes('excel')) {
     const { default: readXlsxFile } = await import('read-excel-file/browser');
-    // Los types upstream declaran Sheet[] pero por defecto devuelve Row[]
-    // (matriz 2D). Cast explícito al shape real.
+    // Los types upstream declaran Sheet[] pero por defecto devuelve Row[].
     type RawCell = string | number | boolean | Date | null;
     const sheet = (await readXlsxFile(file)) as unknown as RawCell[][];
-    const rows = sheet.map((row) =>
+    rows = sheet.map((row) =>
       row.map((cell) => {
         if (cell === null || cell === undefined) return '';
         if (cell instanceof Date) return cell.toISOString().slice(0, 10);
-        return String(cell);
+        return truncateCell(String(cell));
       }),
     );
-    return { rows, filename: file.name };
-  }
-  if (name.endsWith('.xls')) {
+  } else if (name.endsWith('.xls')) {
     throw new Error(
       'Formato .xls (Excel 97-2003) no soportado. Abre el archivo en Excel y guárdalo como .xlsx, o expórtalo como CSV.',
     );
+  } else {
+    throw new Error(`Formato no soportado: ${file.name}. Usa .xlsx o .csv.`);
   }
-  throw new Error(
-    `Formato no soportado: ${file.name}. Usa .xlsx o .csv.`,
-  );
+
+  // Guard de número de filas (excluye header).
+  if (rows.length > MAX_ROWS) {
+    throw new Error(
+      `El archivo tiene ${rows.length} filas. Límite: ${MAX_ROWS}. Divide el archivo en partes más pequeñas.`,
+    );
+  }
+
+  return { rows, filename: file.name };
 };
 
 // ── Auto-detect mapping ──────────────────────────────────────
@@ -233,6 +256,20 @@ export interface InsertResult {
 
 const BATCH_SIZE = 50;
 
+// Construye el payload de inserción a partir de una fila validada.
+// Centralizado para que org_id y created_by se aplicasen DESPUÉS del
+// data (impide que un CSV con columna 'org_id' sobrescriba el real).
+const buildPayload = (
+  r: ValidatedRow,
+  orgId: string,
+  userId: string,
+): Record<string, unknown> => ({
+  ...r.data,
+  org_id: orgId,
+  created_by: userId,
+  pais: 'España',
+});
+
 export const insertBatch = async (
   validRows: ValidatedRow[],
   orgId: string,
@@ -240,25 +277,37 @@ export const insertBatch = async (
   onProgress?: (done: number, total: number) => void,
 ): Promise<InsertResult> => {
   const result: InsertResult = { inserted: 0, failed: 0, failedDetails: [] };
+
   for (let i = 0; i < validRows.length; i += BATCH_SIZE) {
     const batch = validRows.slice(i, i + BATCH_SIZE);
-    const payload = batch.map((r) => ({
-      ...r.data,
-      org_id: orgId,
-      created_by: userId,
-      pais: 'España',
-    }));
+    const payload = batch.map((r) => buildPayload(r, orgId, userId));
     const { error } = await supabase.from('clientes').insert(payload);
-    if (error) {
-      // Si el batch falla entero, marcamos todas sus filas como failed.
-      // Es defensivo: en producción Supabase rechaza el batch entero si una sola fila falla.
-      result.failed += batch.length;
-      batch.forEach((r) => result.failedDetails.push({ index: r.index, error: error.message }));
-    } else {
+
+    if (!error) {
       result.inserted += batch.length;
+      if (onProgress) onProgress(i + batch.length, validRows.length);
+      continue;
     }
-    if (onProgress) onProgress(i + batch.length, validRows.length);
+
+    // Batch falló: reintentamos fila por fila para identificar al culpable
+    // y salvar las demás. Más lento pero permite reportes accionables
+    // ("la fila 47 tiene CIF inválido") en lugar de "las 50 fallaron".
+    let intraDone = 0;
+    for (const row of batch) {
+      const { error: rowErr } = await supabase
+        .from('clientes')
+        .insert(buildPayload(row, orgId, userId));
+      if (rowErr) {
+        result.failed += 1;
+        result.failedDetails.push({ index: row.index, error: rowErr.message });
+      } else {
+        result.inserted += 1;
+      }
+      intraDone += 1;
+      if (onProgress) onProgress(i + intraDone, validRows.length);
+    }
   }
+
   return result;
 };
 
