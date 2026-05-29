@@ -16,6 +16,7 @@ import {
   Pencil,
   Wrench,
   Package,
+  ClipboardPen,
 } from 'lucide-react';
 import {
   getAviso,
@@ -27,10 +28,12 @@ import {
   posponerAviso,
   type AvisoWithRelations,
 } from '../lib/db/avisos';
+import { listPiezasAviso } from '../lib/db/aviso_piezas';
 import { listTecnicos } from '../lib/db/tecnicos';
 import type {
   AvisoEstado,
   AvisoLinea,
+  AvisoPieza,
   AvisoPrioridad,
   AvisoTipo,
   Profile,
@@ -44,6 +47,8 @@ import CompletarAvisoModal from '../modules/avisos/CompletarAvisoModal';
 import ComentarioModal from '../modules/avisos/ComentarioModal';
 import PosponerVisitaModal from '../modules/avisos/PosponerVisitaModal';
 import EditarAvisoModal from '../modules/avisos/EditarAvisoModal';
+import EditarInformeModal from '../modules/avisos/EditarInformeModal';
+import AvisoPiezas from '../modules/avisos/AvisoPiezas';
 import { useAuthStore } from '../store/authStore';
 
 const tipoOpts: { value: AvisoTipo; label: string }[] = [
@@ -71,6 +76,7 @@ const AvisoDetalle = () => {
 
   const [aviso, setAviso] = useState<AvisoWithRelations | null>(null);
   const [lineas, setLineas] = useState<AvisoLinea[]>([]);
+  const [piezas, setPiezas] = useState<AvisoPieza[]>([]);
   const [eventos, setEventos] = useState<AvisoEvento[]>([]);
   const [tecnicos, setTecnicos] = useState<Profile[]>([]);
 
@@ -89,20 +95,23 @@ const AvisoDetalle = () => {
   const [comentarioOpen, setComentarioOpen] = useState(false);
   const [posponerOpen, setPosponerOpen] = useState(false);
   const [editarOpen, setEditarOpen] = useState(false);
+  const [editarInformeOpen, setEditarInformeOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     setError(null);
     try {
-      const [a, ls, evs, tecs] = await Promise.all([
+      const [a, ls, ps, evs, tecs] = await Promise.all([
         getAviso(id),
         listLineasAviso(id),
+        listPiezasAviso(id),
         listEventosAviso(id),
         listTecnicos(),
       ]);
       setAviso(a);
       setLineas(ls);
+      setPiezas(ps);
       setEventos(evs as unknown as AvisoEvento[]);
       setTecnicos(tecs);
     } catch (e) {
@@ -446,8 +455,24 @@ const AvisoDetalle = () => {
               Siempre visibles. Si están vacíos mostramos un placeholder
               con call-to-action al botón Editar de la cabecera (que abre
               EditarAvisoModal con la sección "Trabajo realizado y
-              materiales" abierta por defecto). */}
+              materiales" abierta por defecto). En estados terminales
+              (completado/facturado/cancelado) el botón Editar de la
+              cabecera está oculto, así que ofrecemos aquí un mini-CTA
+              "Editar informe" para amends de QA — solo desbloquea estos
+              tres campos de texto libre, no la facturación. */}
           <section className="card p-5 md:p-6 space-y-5">
+            {!canEditAviso && (
+              <div className="flex justify-end -mb-3">
+                <button
+                  type="button"
+                  onClick={() => setEditarInformeOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-brand-700)] hover:text-[var(--color-brand-600)] focus-ring rounded-lg px-2 py-1"
+                >
+                  <ClipboardPen className="w-3.5 h-3.5" />
+                  Editar informe
+                </button>
+              </div>
+            )}
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <Wrench className="w-4 h-4 text-[var(--color-brand-700)]" />
@@ -504,6 +529,24 @@ const AvisoDetalle = () => {
               )}
             </div>
           </section>
+
+          {/* Piezas utilizadas: lista estructurada (cantidad/unidad/concepto/
+              código/notas). Complementa el texto libre de materiales con
+              trazabilidad por pieza, sin precios — la facturación va en
+              AvisoLineas.
+              NOTA: readOnly se activa en facturado/cancelado pero NO en
+              completado. Es intencionado: el técnico puede seguir
+              registrando piezas tras marcar completado hasta que se
+              facture el aviso (típico cuando el parte se cierra en
+              campo y las piezas se anotan en oficina). */}
+          <AvisoPiezas
+            avisoId={aviso.id}
+            orgId={aviso.org_id}
+            userId={profile?.id ?? null}
+            piezas={piezas}
+            onChange={setPiezas}
+            readOnly={aviso.estado === 'facturado' || aviso.estado === 'cancelado'}
+          />
 
           {/* Líneas */}
           <AvisoLineas
@@ -751,6 +794,23 @@ const AvisoDetalle = () => {
           onClose={() => setEditarOpen(false)}
           onSaved={() => {
             setEditarOpen(false);
+            void load();
+          }}
+        />
+      )}
+
+      {/* Modal acotado: sólo trabajo_realizado / materiales_usados /
+          observaciones_internas. Pensado para amends de QA en avisos
+          ya terminados, sin reabrir los campos billing-relevant. */}
+      {editarInformeOpen && profile && organization && (
+        <EditarInformeModal
+          key={aviso.id}
+          aviso={aviso}
+          orgId={organization.id}
+          userId={profile.id}
+          onClose={() => setEditarInformeOpen(false)}
+          onSaved={() => {
+            setEditarInformeOpen(false);
             void load();
           }}
         />

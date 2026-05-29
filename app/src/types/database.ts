@@ -166,6 +166,21 @@ export interface AvisoLinea {
   created_at: string;
 }
 
+export interface AvisoPieza {
+  id: string;
+  aviso_id: string;
+  org_id: string;
+  orden: number;
+  concepto: string;
+  codigo: string | null;
+  cantidad: number;
+  unidad: string | null;
+  notas: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+}
+
 export interface Factura {
   id: string;
   org_id: string;

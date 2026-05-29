@@ -165,7 +165,7 @@ const EditarAvisoModal = ({ aviso, orgId, userId, onClose, onSaved }: Props) => 
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const patch: Partial<Aviso> = {
+      const candidate: Partial<Aviso> = {
         descripcion: values.descripcion.trim(),
         tipo: values.tipo,
         modalidad: values.modalidad,
@@ -182,14 +182,11 @@ const EditarAvisoModal = ({ aviso, orgId, userId, onClose, onSaved }: Props) => 
         materiales_usados: emptyToNull(values.materiales_usados),
       };
 
-      // Diff frente al aviso original para el log de auditoría.
-      // Normalizaciones:
+      // Normalizaciones para diffing:
       //   - null y undefined se igualan a null (evita falsos cambios "null→undefined").
       //   - fecha_prevista (timestamptz en BD) se compara por YYYY-MM-DD.
       //   - cualquier string se trimea y "" se convierte a null, alineado con
-      //     lo que `emptyToNull` ya hace al persistir. Sin esto, un valor
-      //     " X " en BD diferiría de "X" en el patch y dispararía un evento
-      //     de auditoría espurio aunque el usuario no haya tocado el campo.
+      //     lo que `emptyToNull` ya hace al persistir.
       const normalizeForCompare = (k: keyof Aviso, v: unknown): unknown => {
         if (v == null) return null;
         if (k === 'fecha_prevista' && typeof v === 'string') return v.slice(0, 10);
@@ -199,11 +196,28 @@ const EditarAvisoModal = ({ aviso, orgId, userId, onClose, onSaved }: Props) => 
         }
         return v;
       };
-      const changedFields = (Object.keys(patch) as (keyof Aviso)[]).filter((k) => {
+
+      // Construir el patch SÓLO con los campos que han cambiado:
+      //   1. Si una columna aún no está en la BD (deploy del FE antes
+      //      que la migración) y el usuario no la ha tocado, no se
+      //      incluye en el PATCH y la save no falla con PGRST204.
+      //   2. Reduce ruido en updated_at/triggers y minimiza el riesgo
+      //      de pisar cambios concurrentes.
+      const patch: Partial<Aviso> = {};
+      const changedFields: (keyof Aviso)[] = [];
+      for (const k of Object.keys(candidate) as (keyof Aviso)[]) {
         const before = normalizeForCompare(k, aviso[k]);
-        const after = normalizeForCompare(k, patch[k]);
-        return before !== after;
-      });
+        const after = normalizeForCompare(k, candidate[k]);
+        if (before !== after) {
+          (patch as Record<string, unknown>)[k] = candidate[k];
+          changedFields.push(k);
+        }
+      }
+
+      if (changedFields.length === 0) {
+        onSaved();
+        return;
+      }
 
       await updateAviso(aviso.id, patch);
       // Log no bloqueante: si falla la auditoría no revertimos el save.
