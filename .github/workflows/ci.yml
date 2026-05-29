@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Cancela runs antiguos del mismo PR/branch para no acumular cola.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Job 1: TypeScript + Lint + Build ─────────────────────────
+  # Fast feedback: ~1 min. Falla rápido si el build no compila.
+  build:
+    name: Build & type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install deps
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint --if-present
+
+      - name: Build
+        run: npm run build
+        env:
+          # Build dummy env vars — el bundle no las usa en build-time,
+          # solo en runtime. Pero Vite las puede leer si están definidas.
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: dummy-key-for-build-only
+
+  # ── Job 2: E2E tests (smoke contra prod URL) ─────────────────
+  # Corre tras build, en paralelo no aporta porque depende del deploy
+  # vivo. Si fuera contra preview deployment, dependería.
+  e2e:
+    name: E2E (Playwright vs prod)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: build
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Run E2E tests
+        run: npm run test:e2e
+        env:
+          # Por defecto apuntan a prod. Para que un PR no pruebe contra
+          # una versión de prod que aún no incluye los cambios del PR,
+          # idealmente esto debería apuntar al preview deployment de Vercel.
+          # Vercel lo expone como deployment URL via API/GH integration.
+          # Por ahora, aceptamos el trade-off: los PRs validan que el
+          # esquema actual de prod no rompe nada (smoke / auth-guards).
+          PLAYWRIGHT_BASE_URL: ${{ secrets.PLAYWRIGHT_BASE_URL || 'https://ofisat.vercel.app' }}
+          CI: 'true'
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: app/playwright-report/
+          retention-days: 7

@@ -16,6 +16,7 @@
 
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
+import { handlePreflight, json as jsonShared, makeLogger } from '../_shared/cors.ts';
 
 interface CreateOrgPayload {
   org_name?: string;
@@ -30,27 +31,7 @@ interface CreateOrgPayload {
   provincia?: string | null;
 }
 
-const ALLOWED_ORIGINS = new Set([
-  'https://ofisat.vercel.app',
-  'http://localhost:5173',
-  'http://localhost:4173',
-]);
-
-const corsHeaders = (req: Request): Record<string, string> => {
-  const origin = req.headers.get('Origin') ?? '';
-  return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.has(origin) ? origin : 'https://ofisat.vercel.app',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Vary': 'Origin',
-  };
-};
-
-const json = (req: Request, status: number, body: unknown): Response =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders(req), 'content-type': 'application/json' },
-  });
+const FUNCTION_NAME = 'create-org';
 
 // Slugify: NFD + strip combining marks (U+0300–U+036F, Unicode block
 // "Combining Diacritical Marks") + slug-safe charset. Escape Unicode
@@ -65,9 +46,14 @@ const slugify = (s: string): string =>
     .slice(0, 50) || 'org';
 
 Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS });
-  }
+  const preflight = handlePreflight(req);
+  if (preflight) return preflight;
+
+  const requestId = req.headers.get('x-request-id') ?? crypto.randomUUID();
+  const log = makeLogger(FUNCTION_NAME, requestId);
+  // Shim: el cuerpo llama json(req, status, body) — mismo shape que el helper.
+  const json = jsonShared;
+
   if (req.method !== 'POST') return json(req, 405, { error: 'Method not allowed' });
 
   // ── 1. Parse + valida payload ───────────────────────────────
@@ -212,11 +198,11 @@ Deno.serve(async (req: Request) => {
         const res = await (admin.auth.admin as any).getUserByEmail?.(adminEmail);
         found = res?.data?.user ?? null;
       } catch (e) {
-        console.error('[create-org] getUserByEmail crashed:', e);
+        log.error('getUserByEmail crashed', { err: String(e) });
       }
       if (!found) {
         const rb = await admin.from('organizations').delete().eq('id', orgId);
-        if (rb.error) console.error('[create-org] rollback org failed:', rb.error);
+        if (rb.error) log.error('rollback org failed', { rbErr: rb.error.message });
         return json(req, 500, {
           error: 'Email ya registrado pero no se pudo localizar el usuario en auth.users',
         });
@@ -224,7 +210,7 @@ Deno.serve(async (req: Request) => {
       adminUserId = found.id;
     } else {
       const rb = await admin.from('organizations').delete().eq('id', orgId);
-      if (rb.error) console.error('[create-org] rollback org failed:', rb.error);
+      if (rb.error) log.error('rollback org failed', { rbErr: rb.error.message });
       return json(req, 500, { error: `No se pudo invitar al admin: ${msg || 'desconocido'}` });
     }
   } else {
@@ -247,13 +233,13 @@ Deno.serve(async (req: Request) => {
     if (adminUserId) {
       try {
         const { error: delUserErr } = await admin.auth.admin.deleteUser(adminUserId);
-        if (delUserErr) console.error('[create-org] rollback user failed:', delUserErr);
+        if (delUserErr) log.error('rollback deleteUser failed', { err: delUserErr.message });
       } catch (e) {
-        console.error('[create-org] rollback user threw:', e);
+        log.error('rollback deleteUser threw', { err: String(e) });
       }
     }
     const rb = await admin.from('organizations').delete().eq('id', orgId);
-    if (rb.error) console.error('[create-org] rollback org failed:', rb.error);
+    if (rb.error) log.error('rollback org failed', { rbErr: rb.error.message });
     return json(req, 500, { error: `No se pudo crear el perfil admin: ${profErr.message}` });
   }
 
