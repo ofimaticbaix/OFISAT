@@ -9,6 +9,10 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './tests/e2e',
+  // Ignora archivos AppleDouble resource-fork de macOS sobre external
+  // drives (NTFS/FAT32). Sin esto, Playwright intenta compilar
+  // `._smoke.spec.ts` y falla con un error sintáctico opaco.
+  testIgnore: ['**/._*'],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

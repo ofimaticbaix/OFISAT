@@ -39,9 +39,10 @@ Deno.serve(async (req: Request) => {
 
   const requestId = req.headers.get('x-request-id') ?? crypto.randomUUID();
   const log = makeLogger(FUNCTION_NAME, requestId);
-  // Shim para no reescribir las decenas de json() del cuerpo de la función:
-  // delegamos al helper compartido (que ya lee Origin del req).
-  const json = (status: number, body: unknown, _origin?: string): Response =>
+  // Wrapper local para preservar el shape `json(status, body)` que usa
+  // el cuerpo de la función. (create-org usa `jsonShared(req, status, body)`
+  // directamente — divergencia menor, eliminar al unificar funciones.)
+  const json = (status: number, body: unknown): Response =>
     jsonShared(req, status, body);
 
   if (req.method !== 'POST') {
@@ -196,14 +197,10 @@ Deno.serve(async (req: Request) => {
     return json(500, { error: `No se pudo crear el perfil: ${profErr.message}` });
   }
 
-  return json(
-    200,
-    {
-      ok: true,
-      reinvited: true,
-      user_id: inviteData.user.id,
-      message: 'Invitación enviada. Revisa el email para completar el registro.',
-    },
-    origin,
-  );
+  return json(200, {
+    ok: true,
+    reinvited: true,
+    user_id: inviteData.user.id,
+    message: 'Invitación enviada. Revisa el email para completar el registro.',
+  });
 });

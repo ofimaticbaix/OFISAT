@@ -18,9 +18,9 @@ Alternativas equivalentes: SendGrid, Postmark, Brevo. Las instrucciones de SMTP 
 
 ## 1. Verifica un dominio en Resend
 
-1. Regístrate en [resend.com](https://resend.com) con tu email corporativo (`alex@ofimaticbaix.com` o el que uses).
+1. Regístrate en [resend.com](https://resend.com) con tu email corporativo (`you@yourdomain.com`).
 2. **Domains** → **Add Domain**.
-3. Introduce el dominio que quieras usar como remitente: `ofimaticbaix.com`, `ofisat.app`, o el dominio que controles.
+3. Introduce el dominio que quieras usar como remitente (`yourdomain.com`).
 4. Resend te dará 3-4 registros DNS (SPF, DKIM, opcional DMARC). Añádelos en el panel del registrador del dominio (Cloudflare, Namecheap, GoDaddy, etc.).
 5. Vuelve a Resend y pulsa **Verify Domain**. Suele tardar 5-15 minutos en propagar. Verde = listo.
 
@@ -37,10 +37,12 @@ Alternativas equivalentes: SendGrid, Postmark, Brevo. Las instrucciones de SMTP 
 2. Activa **Enable Custom SMTP**.
 3. Rellena:
    - **Host:** `smtp.resend.com`
-   - **Port:** `465`
-   - **Username:** `resend`
+   - **Port:** `587` (STARTTLS, recomendado por Resend). Si tu región
+     de Supabase muestra warnings de timeouts, alternativa: `465`
+     (TLS implícito).
+   - **Username:** `resend` (texto literal, no tu email).
    - **Password:** la API key `re_xxxxxxx` que generaste.
-   - **Sender email:** `no-reply@ofimaticbaix.com` (o el subdominio que verificaste).
+   - **Sender email:** `no-reply@yourdomain.com` (subdominio verificado).
    - **Sender name:** `OFISAT`
 4. **Save**.
 5. **Send test email** desde Supabase para verificar. Tu inbox debe recibir el email en menos de 30s.

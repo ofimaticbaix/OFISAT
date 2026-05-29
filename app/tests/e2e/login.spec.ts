@@ -21,20 +21,17 @@ test.describe('login form', () => {
     await page.locator('input[type="password"]').fill('definitely-wrong-password-1234');
     await page.getByRole('button', { name: /entrar/i }).click();
 
-    // Esperamos que aparezca algún feedback de error en <2s.
-    // Buscamos texto típico de Supabase auth: "Invalid login credentials"
-    // o cualquier banner rojo con texto.
-    await expect(async () => {
-      const url = page.url();
-      // El usuario sigue en /login (no fue redirigido a /dashboard).
-      expect(url).toContain('/login');
+    // 1) Sigue en /login (no fue redirigido a área autenticada).
+    await expect(page).toHaveURL(/\/login$/, { timeout: 6000 });
 
-      // El campo password se vacía o queda vacío después del intento fallido
-      // (algunos forms lo hacen; no es necesario pero verifica que algo pasó).
-      // Más importante: que NO hubo navegación a un área autenticada.
-      expect(url).not.toContain('/dashboard');
-      expect(url).not.toContain('/mi-agenda');
-    }).toPass({ timeout: 5000 });
+    // 2) Aparece un mensaje de error visible. Supabase devuelve
+    // "Invalid login credentials" en inglés; algunas localizaciones lo
+    // traducen. Probamos varios patrones.
+    const errorPatterns =
+      /(invalid (login )?credentials|credenciales (inv[aá]lidas|incorrectas)|email o contrase[ñn]a)/i;
+    await expect(page.getByText(errorPatterns).first()).toBeVisible({
+      timeout: 8000,
+    });
   });
 
   test('email field has correct autocomplete + placeholder', async ({ page }) => {

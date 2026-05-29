@@ -6,10 +6,17 @@ on:
   pull_request:
     branches: [main]
 
-# Cancela runs antiguos del mismo PR/branch para no acumular cola.
+# Principio de mínimo privilegio: el workflow solo necesita leer código.
+# Cualquier escritura (releases, deploys, comments) debe ir en un job
+# aparte con permisos elevados explícitos.
+permissions:
+  contents: read
+
+# Cancela runs antiguos del mismo PR (no en main para no matar deploys
+# back-to-back). En main dejamos la cola.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ── Job 1: TypeScript + Lint + Build ─────────────────────────

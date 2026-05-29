@@ -11,14 +11,22 @@ const HEALTH_URL =
   process.env.HEALTH_URL ??
   'https://vlnrgwelsjfemiamdatn.supabase.co/functions/v1/health';
 
+/**
+ * Por defecto este test FALLA si la función no está deployada — eso es
+ * el comportamiento correcto en CI porque significa una regresión real.
+ *
+ * Escape hatch para entornos donde la función NO debería estar deployada
+ * (PRs en development antes de release, smoke local sin Supabase):
+ *   HEALTH_OPTIONAL=1 npx playwright test health.spec
+ */
+const HEALTH_OPTIONAL = process.env.HEALTH_OPTIONAL === '1';
+
 test.describe('health endpoint', () => {
   test('returns ok when DB is healthy', async ({ request }) => {
     const resp = await request.get(HEALTH_URL);
 
-    // Si la función no está deployada, skip (el test no es la fuente
-    // de verdad de que esté deployada — los user actions del README sí).
-    if (resp.status() === 404) {
-      test.skip(true, 'Edge Function health no está deployada todavía');
+    if (resp.status() === 404 && HEALTH_OPTIONAL) {
+      test.skip(true, 'HEALTH_OPTIONAL=1 y la función no está deployada');
     }
 
     expect(
@@ -37,9 +45,10 @@ test.describe('health endpoint', () => {
 
   test('sets Cache-Control no-store', async ({ request }) => {
     const resp = await request.get(HEALTH_URL);
-    if (resp.status() === 404) {
-      test.skip(true, 'Edge Function health no está deployada');
+    if (resp.status() === 404 && HEALTH_OPTIONAL) {
+      test.skip(true, 'HEALTH_OPTIONAL=1 y la función no está deployada');
     }
+    expect(resp.status()).toBe(200);
     const cacheControl = resp.headers()['cache-control'] ?? '';
     expect(cacheControl).toMatch(/no-store|no-cache/);
   });
