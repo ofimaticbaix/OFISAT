@@ -1,0 +1,118 @@
+/* Overrides para react-big-calendar — alinea con el tema OFISAT (cream/brand). */
+
+.rbc-calendar {
+  font-family: inherit;
+  color: var(--color-text);
+}
+
+/* Header / botones (no se usan porque toolbar=false, pero por si acaso) */
+.rbc-toolbar {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+/* Cabeceras de días/columnas */
+.rbc-header {
+  background: var(--color-cream-2);
+  border-bottom: 1px solid var(--color-border);
+  padding: 8px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-soft);
+}
+
+.rbc-month-view,
+.rbc-time-view {
+  border: none;
+  border-radius: 0;
+  background: var(--color-surface);
+}
+
+/* Hoy resaltado */
+.rbc-today {
+  background-color: var(--color-brand-50);
+}
+
+/* Eventos */
+.rbc-event {
+  border: none !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+.rbc-event-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Líneas de hora más sutiles */
+.rbc-time-content {
+  border-top: 1px solid var(--color-border);
+}
+
+.rbc-timeslot-group {
+  border-bottom: 1px solid var(--color-border);
+  min-height: 56px;
+}
+
+.rbc-time-slot {
+  color: var(--color-text-mute);
+  font-size: 11px;
+}
+
+/* Resource columns (vista día con técnicos) */
+.rbc-time-header-content {
+  border-left: 1px solid var(--color-border);
+}
+
+.rbc-time-gutter,
+.rbc-time-header-gutter {
+  background: var(--color-cream-2);
+}
+
+/* Mes: días fuera del mes actual */
+.rbc-off-range-bg {
+  background: var(--color-cream);
+}
+
+.rbc-off-range {
+  color: var(--color-text-mute);
+}
+
+/* Day number en vista mes */
+.rbc-date-cell {
+  padding: 4px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.rbc-date-cell.rbc-now {
+  color: var(--color-brand-700);
+}
+
+.rbc-show-more {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-brand-700);
+  padding: 2px 6px;
+  background: transparent;
+}
+
+.rbc-show-more:hover {
+  text-decoration: underline;
+}
+
+/* Quitar el border feo del grid */
+.rbc-day-bg + .rbc-day-bg,
+.rbc-month-row + .rbc-month-row {
+  border-color: var(--color-border);
+}
+
+/* Línea de "hora actual" */
+.rbc-current-time-indicator {
+  background-color: var(--color-brand-600);
+  height: 2px;
+}

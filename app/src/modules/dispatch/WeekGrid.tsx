@@ -62,10 +62,10 @@ const WeekGrid = ({ tecnicos, days, avisosByCell, onOpenAviso }: WeekGridProps) 
   const today = new Date();
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm">
+    <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm">
       <div
-        className="grid min-w-[900px]"
-        style={{ gridTemplateColumns: '180px repeat(7, minmax(140px, 1fr))' }}
+        className="grid"
+        style={{ gridTemplateColumns: 'minmax(120px, 180px) repeat(7, minmax(0, 1fr))' }}
       >
         {/* Header row */}
         <div className="sticky left-0 z-10 border-b border-r border-[var(--color-border)] bg-[var(--color-cream-2)] px-3 py-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-soft)]">
