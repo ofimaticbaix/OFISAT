@@ -163,6 +163,15 @@ const CalendarView = ({
         onNavigate={(newDate) => onNavigate(newDate)}
         onSelectEvent={(event) => navigate(`/avisos/${(event as CalendarEvent).id}`)}
         onDrillDown={(d) => onSwitchToDay(d)}
+        // En vista mes, click en cualquier parte de la celda (no solo el
+        // número) hace drill-down a vista día. selectable=true habilita
+        // el callback; ignoramos drag-to-create.
+        onSelectSlot={({ start, action }) => {
+          if (action === 'click' || action === 'doubleClick') {
+            onSwitchToDay(start);
+          }
+        }}
+        selectable
         eventPropGetter={eventPropGetter}
         views={[Views.DAY, Views.MONTH]}
         step={30}
@@ -170,7 +179,7 @@ const CalendarView = ({
         min={new Date(0, 0, 0, 7, 0)}
         max={new Date(0, 0, 0, 21, 0)}
         style={{ height: '70vh' }}
-        toolbar={false} // usamos nuestro propio header
+        toolbar={false}
         popup
       />
     </div>

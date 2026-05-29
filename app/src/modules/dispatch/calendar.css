@@ -93,6 +93,24 @@
   color: var(--color-brand-700);
 }
 
+/* Hacer toda la celda del mes clickeable, no solo el número.
+ * react-big-calendar dispara drill-down con click en el <a> del número,
+ * pero el resto del cell-bg no es interactivo. Cambiamos cursor +
+ * hover para señalar la affordance, y el click se gestiona via
+ * onSelectSlot del componente Calendar. */
+.rbc-month-view .rbc-day-bg {
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.rbc-month-view .rbc-day-bg:hover {
+  background-color: var(--color-brand-50);
+}
+
+.rbc-month-view .rbc-day-bg.rbc-today:hover {
+  background-color: var(--color-brand-100);
+}
+
 .rbc-show-more {
   font-size: 11px;
   font-weight: 700;

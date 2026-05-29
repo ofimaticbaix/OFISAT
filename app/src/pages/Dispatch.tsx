@@ -239,21 +239,44 @@ const Dispatch = () => {
     }
   }, [view]);
 
+  // Cambio de vista inteligente:
+  //  - week/month → day: si HOY cae dentro del rango visible (semana o
+  //    mes actual), salta a HOY (lo más útil 99% de los casos); si no,
+  //    al primer día del rango.
+  //  - day → week/month: normaliza la ancla a inicio de semana/mes
+  //    conservando la fecha como contexto.
   const handleSwitchView = useCallback((next: DispatchView) => {
-    setView(next);
-    // Normaliza la ancla al cambiar de vista
-    setAnchorDate((d) => {
-      if (next === 'day') {
-        const copy = new Date(d);
-        copy.setHours(0, 0, 0, 0);
-        return copy;
-      }
-      if (next === 'month') return startOfMonth(d);
-      return startOfWeek(d);
+    setView((prev) => {
+      setAnchorDate((d) => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        if (next === 'day') {
+          if (prev === 'week') {
+            const ws = startOfWeek(d);
+            const we = addDays(ws, 6);
+            return today >= ws && today <= we ? today : ws;
+          }
+          if (prev === 'month') {
+            const ms = startOfMonth(d);
+            const me = endOfMonth(d);
+            return today >= ms && today <= me ? today : ms;
+          }
+          // ya estamos en day → mantener
+          const copy = new Date(d);
+          copy.setHours(0, 0, 0, 0);
+          return copy;
+        }
+        if (next === 'month') return startOfMonth(d);
+        return startOfWeek(d);
+      });
+      return next;
     });
   }, []);
 
-  const handleSwitchToDayFromMonth = useCallback((d: Date) => {
+  // Click en una fecha concreta (header de semana, celda de mes, etc.)
+  // → cambiar a vista día con esa fecha.
+  const handleSwitchToDayAt = useCallback((d: Date) => {
     const copy = new Date(d);
     copy.setHours(0, 0, 0, 0);
     setAnchorDate(copy);
@@ -421,6 +444,7 @@ const Dispatch = () => {
               days={days}
               avisosByCell={avisosByCell}
               onOpenAviso={handleOpenAviso}
+              onDayClick={handleSwitchToDayAt}
             />
           )}
         </>
@@ -443,7 +467,7 @@ const Dispatch = () => {
               view={view}
               date={anchorDate}
               onNavigate={(d) => setAnchorDate(d)}
-              onSwitchToDay={handleSwitchToDayFromMonth}
+              onSwitchToDay={handleSwitchToDayAt}
               avisos={filteredAvisos}
               tecnicos={tecnicos}
             />

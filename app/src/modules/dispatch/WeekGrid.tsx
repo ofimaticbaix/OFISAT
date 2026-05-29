@@ -9,6 +9,8 @@ interface WeekGridProps {
   /** key = `${tecnicoId}|${YYYY-MM-DD}` */
   avisosByCell: Map<string, AvisoWithRelations[]>;
   onOpenAviso?: (id: string) => void;
+  /** Click en el header de un día → switch a vista día. */
+  onDayClick?: (date: Date) => void;
 }
 
 const ymd = (d: Date): string => {
@@ -58,7 +60,7 @@ const Cell = ({ tecnicoId, fecha, avisos, onOpenAviso }: CellProps) => {
   );
 };
 
-const WeekGrid = ({ tecnicos, days, avisosByCell, onOpenAviso }: WeekGridProps) => {
+const WeekGrid = ({ tecnicos, days, avisosByCell, onOpenAviso, onDayClick }: WeekGridProps) => {
   const today = new Date();
 
   return (
@@ -73,13 +75,12 @@ const WeekGrid = ({ tecnicos, days, avisosByCell, onOpenAviso }: WeekGridProps) 
         </div>
         {days.map((d, idx) => {
           const isToday = isSameDay(d, today);
-          return (
-            <div
-              key={d.toISOString()}
-              className={`border-b border-r border-[var(--color-border)] px-3 py-2 ${
-                isToday ? 'bg-[var(--color-brand-50)]' : 'bg-[var(--color-cream-2)]'
-              }`}
-            >
+          const clickable = !!onDayClick;
+          const baseCls = `border-b border-r border-[var(--color-border)] px-3 py-2 text-left transition-colors ${
+            isToday ? 'bg-[var(--color-brand-50)]' : 'bg-[var(--color-cream-2)]'
+          }`;
+          const content = (
+            <>
               <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-mute)]">
                 {DAY_LABELS[idx]}
               </div>
@@ -90,6 +91,21 @@ const WeekGrid = ({ tecnicos, days, avisosByCell, onOpenAviso }: WeekGridProps) 
               >
                 {d.getDate()}/{String(d.getMonth() + 1).padStart(2, '0')}
               </div>
+            </>
+          );
+          return clickable ? (
+            <button
+              key={d.toISOString()}
+              type="button"
+              onClick={() => onDayClick?.(d)}
+              title="Ver este día en detalle"
+              className={`${baseCls} hover:bg-[var(--color-brand-100)] focus-ring cursor-pointer`}
+            >
+              {content}
+            </button>
+          ) : (
+            <div key={d.toISOString()} className={baseCls}>
+              {content}
             </div>
           );
         })}
