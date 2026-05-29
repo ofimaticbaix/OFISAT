@@ -32,6 +32,15 @@ export default defineConfig({
         // Excluir chunks por-ruta del precache — se cachean en runtime.
         globPatterns: ['**/*.{js,css,html,ico,svg}'],
         navigateFallbackDenylist: [/^\/api\//],
+        // Aplicar el SW nuevo en cuanto se instale, sin esperar a que el
+        // usuario cierre todas las pestañas. Imprescindible para que un
+        // deploy llegue al instante: sin esto los usuarios ven el bundle
+        // viejo aunque `registerType: 'autoUpdate'` esté activo.
+        skipWaiting: true,
+        clientsClaim: true,
+        // Purga precaches de versiones anteriores (ahorra espacio en
+        // disco del cliente y evita que assets stale persistan).
+        cleanupOutdatedCaches: true,
       },
     }),
   ],
