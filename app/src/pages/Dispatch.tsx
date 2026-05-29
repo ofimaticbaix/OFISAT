@@ -15,13 +15,20 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { listAvisos, updateAviso, type AvisoWithRelations } from '../lib/db/avisos';
+import {
+  listAvisos,
+  logAvisoEditado,
+  logEstadoCambiado,
+  updateAviso,
+  type AvisoWithRelations,
+} from '../lib/db/avisos';
 import { listTecnicos } from '../lib/db/tecnicos';
 import type { Aviso, AvisoEstado, Profile } from '../types/database';
+import { useAuthStore } from '../store/authStore';
 import WeekGrid from '../modules/dispatch/WeekGrid';
 import UnassignedRow from '../modules/dispatch/UnassignedRow';
 import AvisoCard from '../modules/dispatch/AvisoCard';
-import CalendarView from '../modules/dispatch/CalendarView';
+import CalendarView, { type ReschedulePatch } from '../modules/dispatch/CalendarView';
 
 // ── Date helpers ────────────────────────────────────────────────
 const startOfWeek = (input: Date): Date => {
@@ -92,6 +99,8 @@ const parseDropId = (id: string): CellTarget | null => {
 // ─── Componente principal ───────────────────────────────────────
 const Dispatch = () => {
   const navigate = useNavigate();
+  const profile = useAuthStore((s) => s.profile);
+  const organization = useAuthStore((s) => s.organization);
 
   const [view, setView] = useState<DispatchView>('week');
   // Fecha "ancla" — depende de la vista activa:
@@ -288,6 +297,94 @@ const Dispatch = () => {
     [navigate],
   );
 
+  // Reschedule por drag&drop / resize en la vista Día del calendar.
+  // Hace update optimista del estado local, persiste vía updateAviso,
+  // loguea evento de auditoría con los campos cambiados, y revierte si
+  // falla la persistencia.
+  const handleReschedule = useCallback(
+    async (avisoId: string, patch: ReschedulePatch) => {
+      const current = avisos.find((a) => a.id === avisoId);
+      if (!current) return;
+
+      // Si pasa a "Sin asignar", baja a pendiente. Si estaba pendiente y
+      // ahora tiene técnico, sube a asignado. En otros estados mantenemos
+      // el estado actual (no degradamos un en_curso por mover su franja).
+      let nuevoEstado: AvisoEstado = current.estado;
+      if (!patch.tecnico_id_principal) {
+        nuevoEstado = 'pendiente';
+      } else if (current.estado === 'pendiente') {
+        nuevoEstado = 'asignado';
+      }
+
+      const dbPatch: Partial<Aviso> = {
+        fecha_prevista: patch.fecha_prevista,
+        hora_inicio: patch.hora_inicio,
+        hora_fin: patch.hora_fin,
+        tecnico_id_principal: patch.tecnico_id_principal,
+        estado: nuevoEstado,
+      };
+
+      // Diff para el log: usamos los mismos campos canónicos que
+      // EDIT_FIELD_LABELS conoce, plus 'tecnico' como etiqueta legible.
+      const changed: string[] = [];
+      if ((current.fecha_prevista ?? '').slice(0, 10) !== patch.fecha_prevista) {
+        changed.push('fecha_prevista');
+      }
+      if ((current.hora_inicio ?? null) !== patch.hora_inicio) changed.push('hora_inicio');
+      if ((current.hora_fin ?? null) !== patch.hora_fin) changed.push('hora_fin');
+      if ((current.tecnico_id_principal ?? null) !== patch.tecnico_id_principal) {
+        changed.push('tecnico_id_principal');
+      }
+      if (changed.length === 0) return; // nada que persistir
+
+      // Snapshot SOLO de los campos que vamos a tocar. Si entre el
+      // apply optimista y el rollback ocurre un loadData() concurrente
+      // (o el aviso desaparece del listado por un filtro), restaurar el
+      // objeto entero pisaría datos frescos. Revertimos sólo el delta.
+      const inversePatch: Partial<Aviso> = {
+        fecha_prevista: current.fecha_prevista,
+        hora_inicio: current.hora_inicio,
+        hora_fin: current.hora_fin,
+        tecnico_id_principal: current.tecnico_id_principal,
+        estado: current.estado,
+      };
+
+      setAvisos((list) =>
+        list.map((a) => (a.id === avisoId ? { ...a, ...dbPatch } : a)),
+      );
+
+      const estadoCambio = nuevoEstado !== current.estado;
+
+      try {
+        await updateAviso(avisoId, dbPatch);
+        if (profile && organization) {
+          try {
+            // Log canónico de cambio de estado (mantiene el contrato del
+            // timeline) + log de campos editados. Ambos son best-effort.
+            if (estadoCambio) {
+              await logEstadoCambiado(
+                avisoId,
+                organization.id,
+                profile.id,
+                nuevoEstado,
+                `→ ${nuevoEstado} (reprogramación)`,
+              );
+            }
+            await logAvisoEditado(avisoId, organization.id, profile.id, changed);
+          } catch (e) {
+            console.warn('No se pudo registrar el evento de reschedule:', e);
+          }
+        }
+      } catch (err) {
+        setAvisos((list) =>
+          list.map((a) => (a.id === avisoId ? { ...a, ...inversePatch } : a)),
+        );
+        setErrorMsg(err instanceof Error ? err.message : 'No se pudo reprogramar el aviso');
+      }
+    },
+    [avisos, profile, organization],
+  );
+
   // ── Drag handlers (solo vista week) ─────────────────────────
   const handleDragStart = (event: DragStartEvent) => setActiveId(String(event.active.id));
 
@@ -470,6 +567,7 @@ const Dispatch = () => {
               onSwitchToDay={handleSwitchToDayAt}
               avisos={filteredAvisos}
               tecnicos={tecnicos}
+              onReschedule={handleReschedule}
             />
           )}
         </>

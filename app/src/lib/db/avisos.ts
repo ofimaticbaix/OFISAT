@@ -135,6 +135,9 @@ const EDIT_FIELD_LABELS: Record<string, string> = {
   modelo: 'modelo',
   numero_serie: 'nº serie',
   fecha_prevista: 'fecha prevista',
+  hora_inicio: 'hora inicio',
+  hora_fin: 'hora fin',
+  tecnico_id_principal: 'técnico',
   direccion_servicio: 'dirección',
   poblacion_servicio: 'población',
   cp_servicio: 'código postal',
@@ -167,6 +170,33 @@ export const logAvisoEditado = async (
     mensaje,
     usuario_id: userId,
     metadata: { campos: changedFields },
+  });
+};
+
+/**
+ * Registra el evento canónico 'estado_cambiado' sin tocar el estado
+ * de la fila avisos (a diferencia de changeEstadoAviso, que hace ambas
+ * cosas y además stamp-ea hora_inicio / hora_fin).
+ *
+ * Pensado para flujos como drag&drop en el calendar donde el estado
+ * se actualiza dentro del mismo updateAviso atómico que las franjas
+ * horarias, pero queremos preservar el contrato del timeline:
+ * "todo cambio de estado deja un evento estado_cambiado en el log".
+ */
+export const logEstadoCambiado = async (
+  avisoId: string,
+  orgId: string,
+  userId: string,
+  nuevoEstado: AvisoEstado,
+  mensaje?: string
+): Promise<void> => {
+  await supabase.from('aviso_eventos').insert({
+    aviso_id: avisoId,
+    org_id: orgId,
+    tipo: 'estado_cambiado',
+    mensaje: mensaje ?? `→ ${nuevoEstado}`,
+    usuario_id: userId,
+    metadata: { estado: nuevoEstado },
   });
 };
 

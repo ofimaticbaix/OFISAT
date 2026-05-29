@@ -1,11 +1,28 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, dateFnsLocalizer, Views, type View, type Event } from 'react-big-calendar';
+import * as DnDAddonModule from 'react-big-calendar/lib/addons/dragAndDrop';
+import type { EventInteractionArgs } from 'react-big-calendar/lib/addons/dragAndDrop';
+
+// CJS↔ESM interop bajo Vite: el bundle real del addon es CJS y Vite lo
+// envuelve. Según la versión, el HOC vive en `default` o en
+// `default.default`. Importarlo como default directo crashea con
+// "withDragAndDrop is not a function" al cargar el módulo. Unwrap
+// defensivo: probamos function-en-default → function-en-default.default.
+type WithDnDHOC = typeof import('react-big-calendar/lib/addons/dragAndDrop').default;
+const dndDefault = (
+  DnDAddonModule as unknown as { default: WithDnDHOC | { default: WithDnDHOC } }
+).default;
+const withDragAndDrop: WithDnDHOC =
+  typeof dndDefault === 'function'
+    ? dndDefault
+    : (dndDefault as { default: WithDnDHOC }).default;
 import { format, parse, startOfWeek, getDay } from 'date-fns';
 import { es } from 'date-fns/locale';
 import type { AvisoWithRelations } from '../../lib/db/avisos';
 import type { Profile } from '../../types/database';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
+import 'react-big-calendar/lib/addons/dragAndDrop/styles.css';
 import './calendar.css';
 
 // ─── Localizer ────────────────────────────────────────────────
@@ -42,6 +59,22 @@ interface CalendarEvent extends Event {
   resourceId?: string | null;
 }
 
+// Centinela usado por el resource "Sin asignar". Cuando el operador
+// arrastra un evento a esta columna, lo desasignamos: tecnico_id_principal=null
+// + estado='pendiente'.
+const UNASSIGNED = '__unassigned__';
+
+export interface ReschedulePatch {
+  /** YYYY-MM-DD, hora local. */
+  fecha_prevista: string;
+  /** ISO timestamp (timestamptz en BD). */
+  hora_inicio: string;
+  /** ISO timestamp (timestamptz en BD). */
+  hora_fin: string;
+  /** null = mover a "Sin asignar". */
+  tecnico_id_principal: string | null;
+}
+
 interface CalendarViewProps {
   view: 'day' | 'month';
   /** Fecha actualmente seleccionada (puede ser cualquier día). */
@@ -54,6 +87,12 @@ interface CalendarViewProps {
   avisos: AvisoWithRelations[];
   /** Técnicos para vista día (cada técnico = columna). */
   tecnicos: Profile[];
+  /**
+   * Llamado cuando el operador suelta o redimensiona un evento en la vista
+   * día. El padre persiste el cambio. Si se omite, drag&drop queda
+   * desactivado (vista mes no es draggable, sólo lectura/drill-down).
+   */
+  onReschedule?: (avisoId: string, patch: ReschedulePatch) => void;
 }
 
 // Color del evento por estado del aviso.
@@ -66,9 +105,21 @@ const ESTADO_COLOR: Record<string, { bg: string; text: string; border: string }>
   cancelado:   { bg: '#fee2e2', text: '#7f1d1d', border: '#ef4444' }, // red
 };
 
-// Parsea "HH:MM" o "HH:MM:SS" → [hour, minute] con guard contra NaN.
+// Parsea hora local desde varios formatos: "HH:MM", "HH:MM:SS", o un
+// ISO timestamp (lo que escribe changeEstadoAviso y, tras este bloque,
+// también el reschedule por DnD). Devuelve [hour, minute] en hora local.
+// CRÍTICO: con un ISO timestamp NO se puede hacer split(':') sobre el
+// string crudo porque la "T" hace que [0] sea "2026-05-29T08" → NaN → 9h
+// por fallback. Eso era un bug visible: todos los avisos iniciados o
+// completados se pintaban a las 9:00 en la vista día.
 const parseHHMM = (s: string | null, fallback: [number, number]): [number, number] => {
   if (!s) return fallback;
+  // ISO con T → convertir a Date para obtener hora LOCAL.
+  if (s.includes('T')) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) return [d.getHours(), d.getMinutes()];
+    return fallback;
+  }
   const [hRaw, mRaw] = s.split(':');
   const h = Number(hRaw);
   const m = Number(mRaw);
@@ -77,6 +128,15 @@ const parseHHMM = (s: string | null, fallback: [number, number]): [number, numbe
     Number.isFinite(m) ? m : fallback[1],
   ];
 };
+
+// Estados sobre los que NO permitimos drag&drop: ya no tiene sentido
+// reasignarlos / mover sus franjas. Coincide con el gate de "Editar"
+// en AvisoDetalle para mantener UX consistente.
+const DRAGGABLE_BLOCKED: ReadonlySet<string> = new Set([
+  'cancelado',
+  'completado',
+  'facturado',
+]);
 
 const buildEvents = (avisos: AvisoWithRelations[]): CalendarEvent[] => {
   return avisos
@@ -101,11 +161,19 @@ const buildEvents = (avisos: AvisoWithRelations[]): CalendarEvent[] => {
         title,
         start,
         end,
-        resourceId: a.tecnico_id_principal ?? '__unassigned__',
+        resourceId: a.tecnico_id_principal ?? UNASSIGNED,
         resource: a,
       };
     });
 };
+
+// `withDragAndDrop` envuelve el Calendar y expone onEventDrop /
+// onEventResize. Se crea una sola vez por module-load para evitar
+// re-renders en cascada (el HOC genera un componente distinto en cada
+// llamada).
+const DnDCalendar = withDragAndDrop<CalendarEvent, { resourceId: string; resourceTitle: string }>(
+  Calendar,
+);
 
 const CalendarView = ({
   view,
@@ -114,6 +182,7 @@ const CalendarView = ({
   onSwitchToDay,
   avisos,
   tecnicos,
+  onReschedule,
 }: CalendarViewProps) => {
   const navigate = useNavigate();
 
@@ -148,9 +217,57 @@ const CalendarView = ({
     };
   };
 
+  // Sólo arrastrables en vista día y si no están en estado terminal.
+  // También exige que el padre haya proporcionado onReschedule — si no,
+  // arrastrar sería un no-op visualmente confuso.
+  const draggableAccessor = useCallback(
+    (event: CalendarEvent): boolean => {
+      if (view !== 'day') return false;
+      if (!onReschedule) return false;
+      return !DRAGGABLE_BLOCKED.has(event.resource.estado);
+    },
+    [view, onReschedule],
+  );
+
+  // El handler une drop (mover/reasignar) y resize (cambiar duración).
+  // react-big-calendar nos pasa Date|string en start/end y opcionalmente
+  // un resourceId nuevo cuando el usuario suelta en otra columna.
+  const handleEventChange = useCallback(
+    ({ event, start, end, resourceId }: EventInteractionArgs<CalendarEvent>) => {
+      if (!onReschedule) return;
+      // Defensa: aunque el tipado dice id: string, RBC puede pasar eventos
+      // sintéticos durante hot-reload con id vacío; abortar silenciosamente
+      // mejor que disparar un eq('id', '') contra Supabase.
+      if (!event?.id || typeof event.id !== 'string') return;
+      const s = start instanceof Date ? start : new Date(start);
+      const e = end instanceof Date ? end : new Date(end);
+      if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return;
+      // Rechazar duraciones <= 0 (resize invertido o drop degenerado).
+      if (e.getTime() <= s.getTime()) return;
+
+      // fecha_prevista en LOCAL (no UTC) para alinear con cómo construimos
+      // los eventos en buildEvents.
+      const yyyy = s.getFullYear();
+      const mm = String(s.getMonth() + 1).padStart(2, '0');
+      const dd = String(s.getDate()).padStart(2, '0');
+      const fecha = `${yyyy}-${mm}-${dd}`;
+
+      const tecnicoId =
+        typeof resourceId === 'string' && resourceId !== UNASSIGNED ? resourceId : null;
+
+      onReschedule(event.id, {
+        fecha_prevista: fecha,
+        hora_inicio: s.toISOString(),
+        hora_fin: e.toISOString(),
+        tecnico_id_principal: tecnicoId,
+      });
+    },
+    [onReschedule],
+  );
+
   return (
     <div className="card overflow-hidden">
-      <Calendar
+      <DnDCalendar
         localizer={localizer}
         messages={messages}
         culture="es"
@@ -171,7 +288,10 @@ const CalendarView = ({
             onSwitchToDay(start);
           }
         }}
-        selectable
+        // selectable=true habilita onSelectSlot pero en vista día el
+        // valor 'ignoreEvents' previene que clickar un evento dispare
+        // un select de slot subyacente (que causaría drill-down indeseado).
+        selectable={view === 'month' ? true : 'ignoreEvents'}
         eventPropGetter={eventPropGetter}
         views={[Views.DAY, Views.MONTH]}
         step={30}
@@ -181,6 +301,11 @@ const CalendarView = ({
         style={{ height: '70vh' }}
         toolbar={false}
         popup
+        draggableAccessor={draggableAccessor}
+        resizableAccessor={draggableAccessor}
+        onEventDrop={handleEventChange}
+        onEventResize={handleEventChange}
+        resizable
       />
     </div>
   );
