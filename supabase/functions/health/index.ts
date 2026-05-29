@@ -13,7 +13,6 @@
 //     --no-verify-jwt
 // ─────────────────────────────────────────────────────────────
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { handlePreflight, json } from '../_shared/cors.ts';
 
 const APP_VERSION = '0.1.0';
@@ -45,26 +44,30 @@ Deno.serve(async (req: Request) => {
 
   const startedAt = performance.now();
   try {
-    const admin = createClient(supabaseUrl, serviceKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
+    // HEAD a `/rest/v1/` con service_role: PostgREST responde 200 con
+    // su OpenAPI summary si está vivo, sin tocar ninguna tabla ni RLS.
+    // Bypasses cualquier permiso a tabla concreta.
+    const resp = await fetch(`${supabaseUrl}/rest/v1/`, {
+      method: 'GET',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
     });
-    // Query baratísima: head=true + count=exact → 0 bytes de payload,
-    // solo trip al planner. Si la DB está muerta, esto falla.
-    const { error } = await admin
-      .from('organizations')
-      .select('id', { count: 'exact', head: true });
     const latencyMs = Math.round(performance.now() - startedAt);
 
-    if (error) {
+    if (!resp.ok) {
       return jsonNoStore(req, 503, {
         ok: false,
         db: 'error',
-        error: error.message,
+        error: `postgrest ${resp.status}`,
         latency_ms: latencyMs,
         timestamp: new Date().toISOString(),
         version: APP_VERSION,
       });
     }
+    // Drena el body para que la conexión se libere correctamente.
+    await resp.text();
     return jsonNoStore(req, 200, {
       ok: true,
       db: 'ok',
