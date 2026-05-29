@@ -23,3 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 .vercel
+
+# Playwright artifacts
+playwright-report/
+test-results/
+playwright/.cache/

@@ -29,6 +29,12 @@ interface ReportOpts {
   url?: string;
 }
 
+// Cap combinado de payload para evitar problemas con keepalive (cap 64KB
+// total por página) y con sendBeacon (cap 64KB también). 10KB combinado
+// deja margen para concurrencia.
+const MAX_MESSAGE_LEN = 2_000;
+const MAX_STACK_LEN = 8_000;
+
 /**
  * Envía un error al sink de Supabase Edge Function `log-error`.
  * Falla silenciosamente — un error en el sink no debe causar otro error.
@@ -71,17 +77,27 @@ export const reportError = async (
       headers.Authorization = `Bearer ${session.access_token}`;
     }
 
+    // Caps agresivos para que el payload total quepa en el límite de
+    // keepalive (64KB) incluso con varios errores en flight a la vez.
+    const body = JSON.stringify({
+      message: message.slice(0, MAX_MESSAGE_LEN),
+      stack: stack ? stack.toString().slice(0, MAX_STACK_LEN) : null,
+      source: opts.source,
+      url: (opts.url ?? window.location.href).slice(0, 1000),
+      app_version: APP_VERSION,
+    });
+
+    // keepalive solo cuando el documento podría descargarse. En el camino
+    // habitual usamos fetch normal — más fiable para errores en runtime.
+    const isUnloading =
+      typeof document !== 'undefined' &&
+      (document.visibilityState === 'hidden' || document.hidden);
+
     void fetch(`${supabaseUrl}/functions/v1/log-error`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        message: message.slice(0, 5000),
-        stack: stack ? stack.toString().slice(0, 20000) : null,
-        source: opts.source,
-        url: opts.url ?? window.location.href,
-        app_version: APP_VERSION,
-      }),
-      keepalive: true, // Sobrevive a unload de la página
+      body,
+      keepalive: isUnloading,
     }).catch(() => {
       // ignore — sink down no debe romper la app
     });
@@ -90,16 +106,23 @@ export const reportError = async (
   }
 };
 
+interface OfisatGlobals {
+  __ofisatErrorHandlersInstalled?: boolean;
+}
+
 /**
- * Instala handlers globales window.onerror + unhandledrejection.
+ * Instala handlers globales 'error' + 'unhandledrejection'.
  * Llamar UNA sola vez en main.tsx al arrancar la app.
+ *
+ * Setea `window.__ofisatErrorHandlersInstalled = true` para que sea
+ * observable desde tests (Playwright) y devtools — no afecta el guard
+ * interno.
  */
 export const installGlobalErrorHandlers = (): void => {
   if (typeof window === 'undefined') return;
-  if ((window as { __ofisatErrorHandlersInstalled?: boolean }).__ofisatErrorHandlersInstalled) {
-    return;
-  }
-  (window as { __ofisatErrorHandlersInstalled?: boolean }).__ofisatErrorHandlersInstalled = true;
+  const g = window as OfisatGlobals;
+  if (g.__ofisatErrorHandlersInstalled) return;
+  g.__ofisatErrorHandlersInstalled = true;
 
   window.addEventListener('error', (event) => {
     void reportError(event.error ?? event.message, {

@@ -18,15 +18,25 @@ import { handlePreflight, json } from '../_shared/cors.ts';
 
 const APP_VERSION = '0.1.0';
 
+// Health endpoint NUNCA debe ser cacheado por CDNs/proxies/UptimeRobot —
+// queremos el estado real en cada petición.
+const NO_STORE = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
+
+const jsonNoStore = (req: Request, status: number, body: unknown): Response => {
+  const r = json(req, status, body);
+  Object.entries(NO_STORE).forEach(([k, v]) => r.headers.set(k, v));
+  return r;
+};
+
 Deno.serve(async (req: Request) => {
   const preflight = handlePreflight(req);
   if (preflight) return preflight;
-  if (req.method !== 'GET') return json(req, 405, { error: 'Use GET' });
+  if (req.method !== 'GET') return jsonNoStore(req, 405, { error: 'Use GET' });
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
   if (!supabaseUrl || !serviceKey) {
-    return json(req, 503, {
+    return jsonNoStore(req, 503, {
       ok: false,
       db: 'misconfigured',
       timestamp: new Date().toISOString(),
@@ -46,7 +56,7 @@ Deno.serve(async (req: Request) => {
     const latencyMs = Math.round(performance.now() - startedAt);
 
     if (error) {
-      return json(req, 503, {
+      return jsonNoStore(req, 503, {
         ok: false,
         db: 'error',
         error: error.message,
@@ -55,7 +65,7 @@ Deno.serve(async (req: Request) => {
         version: APP_VERSION,
       });
     }
-    return json(req, 200, {
+    return jsonNoStore(req, 200, {
       ok: true,
       db: 'ok',
       latency_ms: latencyMs,
@@ -64,7 +74,7 @@ Deno.serve(async (req: Request) => {
     });
   } catch (e) {
     const latencyMs = Math.round(performance.now() - startedAt);
-    return json(req, 503, {
+    return jsonNoStore(req, 503, {
       ok: false,
       db: 'down',
       error: e instanceof Error ? e.message : String(e),

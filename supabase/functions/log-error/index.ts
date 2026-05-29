@@ -30,6 +30,41 @@ interface LogErrorPayload {
 
 const FUNCTION_NAME = 'log-error';
 
+// Rate-limit in-memory por cold start. Map<ip, { count, windowStart }>.
+// 30 inserciones por minuto por IP — generoso para clientes legítimos
+// (errores en bucle de render pueden dispararse antes de que el throttle
+// del cliente actúe). Restablece automáticamente cada vez que la edge
+// function se recicla, lo que es OK para early-stage.
+const RATE_LIMIT_MAX = 30;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const rateBuckets = new Map<string, { count: number; windowStart: number }>();
+
+const clientIp = (req: Request): string => {
+  // En Supabase Edge Functions, x-forwarded-for es la cadena CDN.
+  // El cliente real es el primero.
+  const fwd = req.headers.get('x-forwarded-for') ?? '';
+  return fwd.split(',')[0].trim() || 'unknown';
+};
+
+const checkRateLimit = (ip: string): boolean => {
+  const now = Date.now();
+  const bucket = rateBuckets.get(ip);
+  if (!bucket || now - bucket.windowStart > RATE_LIMIT_WINDOW_MS) {
+    rateBuckets.set(ip, { count: 1, windowStart: now });
+    // Eviction simple para evitar crecer indefinido
+    if (rateBuckets.size > 5000) {
+      const cutoff = now - RATE_LIMIT_WINDOW_MS;
+      for (const [k, v] of rateBuckets.entries()) {
+        if (v.windowStart < cutoff) rateBuckets.delete(k);
+      }
+    }
+    return true;
+  }
+  if (bucket.count >= RATE_LIMIT_MAX) return false;
+  bucket.count++;
+  return true;
+};
+
 Deno.serve(async (req: Request) => {
   const preflight = handlePreflight(req);
   if (preflight) return preflight;
@@ -37,6 +72,12 @@ Deno.serve(async (req: Request) => {
 
   const requestId = req.headers.get('x-request-id') ?? crypto.randomUUID();
   const log = makeLogger(FUNCTION_NAME, requestId);
+
+  const ip = clientIp(req);
+  if (!checkRateLimit(ip)) {
+    log.warn('rate limited', { ip });
+    return json(req, 429, { error: 'Too many error reports, try later' });
+  }
 
   let payload: LogErrorPayload;
   try {
@@ -50,8 +91,9 @@ Deno.serve(async (req: Request) => {
     return json(req, 400, { error: 'message requerido (1-5000 chars)' });
   }
 
-  // Truncar stack a algo razonable (Postgres text es ilimitado, pero
-  // un stack absurdo suele ser spam o bucle infinito).
+  // Truncar stack a algo razonable. Cap servidor (20KB) además del cap
+  // cliente (~10KB). Postgres text es ilimitado pero un stack absurdo
+  // suele indicar spam o bucle infinito.
   const stack = payload.stack?.toString().slice(0, 20000) ?? null;
   const source = payload.source?.toString().slice(0, 100) ?? 'unknown';
   const url = payload.url?.toString().slice(0, 1000) ?? null;

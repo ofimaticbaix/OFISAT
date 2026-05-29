@@ -29,3 +29,7 @@ npm-debug.log*
 # Supabase local
 supabase/.temp/
 supabase/.branches/
+
+# Playwright MCP artifacts (screenshots, etc.)
+.playwright-mcp/
+/ofisat-*.png
