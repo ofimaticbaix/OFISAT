@@ -143,6 +143,7 @@ export interface Aviso {
   firma_url: string | null;
   fotos_urls: string[];
   trabajo_realizado: string | null;
+  materiales_usados: string | null;
   total_sin_iva: number;
   iva_aplicado: number;
   total_con_iva: number;

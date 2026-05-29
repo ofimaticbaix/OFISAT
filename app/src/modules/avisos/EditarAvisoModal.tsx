@@ -49,6 +49,8 @@ const schema = z.object({
   poblacion_servicio: z.string().nullable().optional(),
   cp_servicio: z.string().nullable().optional(),
   observaciones_internas: z.string().nullable().optional(),
+  trabajo_realizado: z.string().nullable().optional(),
+  materiales_usados: z.string().nullable().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -76,12 +78,26 @@ const emptyToNull = (s: string | null | undefined): string | null => {
   return t === '' ? null : t;
 };
 
+// Supabase-js v2 lanza `PostgrestError`, que NO es subclase de Error.
+// Sin esto el `err instanceof Error` falla y el usuario sólo ve el
+// fallback genérico — perdemos la información útil tipo PGRST204
+// "column not found" o cualquier otro error del backend.
+const extractErrorMessage = (err: unknown, fallback: string): string => {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    const m = (err as { message: unknown }).message;
+    if (typeof m === 'string' && m.length > 0) return m;
+  }
+  return fallback;
+};
+
 const EditarAvisoModal = ({ aviso, orgId, userId, onClose, onSaved }: Props) => {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     descripcion: true,
     tipo: true,
+    ejecucion: true, // trabajo + materiales, abierto por defecto: es el uso diario
     equipo: false,
     fecha: false,
     direccion: false,
@@ -107,6 +123,8 @@ const EditarAvisoModal = ({ aviso, orgId, userId, onClose, onSaved }: Props) => 
       poblacion_servicio: aviso.poblacion_servicio,
       cp_servicio: aviso.cp_servicio,
       observaciones_internas: aviso.observaciones_internas,
+      trabajo_realizado: aviso.trabajo_realizado,
+      materiales_usados: aviso.materiales_usados,
     },
   });
 
@@ -160,13 +178,25 @@ const EditarAvisoModal = ({ aviso, orgId, userId, onClose, onSaved }: Props) => 
         poblacion_servicio: emptyToNull(values.poblacion_servicio),
         cp_servicio: emptyToNull(values.cp_servicio),
         observaciones_internas: emptyToNull(values.observaciones_internas),
+        trabajo_realizado: emptyToNull(values.trabajo_realizado),
+        materiales_usados: emptyToNull(values.materiales_usados),
       };
 
       // Diff frente al aviso original para el log de auditoría.
-      // fecha_prevista en aviso original puede ser timestamptz; comparamos
-      // por su componente YYYY-MM-DD para evitar falsos positivos.
+      // Normalizaciones:
+      //   - null y undefined se igualan a null (evita falsos cambios "null→undefined").
+      //   - fecha_prevista (timestamptz en BD) se compara por YYYY-MM-DD.
+      //   - cualquier string se trimea y "" se convierte a null, alineado con
+      //     lo que `emptyToNull` ya hace al persistir. Sin esto, un valor
+      //     " X " en BD diferiría de "X" en el patch y dispararía un evento
+      //     de auditoría espurio aunque el usuario no haya tocado el campo.
       const normalizeForCompare = (k: keyof Aviso, v: unknown): unknown => {
+        if (v == null) return null;
         if (k === 'fecha_prevista' && typeof v === 'string') return v.slice(0, 10);
+        if (typeof v === 'string') {
+          const t = v.trim();
+          return t === '' ? null : t;
+        }
         return v;
       };
       const changedFields = (Object.keys(patch) as (keyof Aviso)[]).filter((k) => {
@@ -185,8 +215,7 @@ const EditarAvisoModal = ({ aviso, orgId, userId, onClose, onSaved }: Props) => 
       }
       onSaved();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error al guardar los cambios';
-      setSubmitError(msg);
+      setSubmitError(extractErrorMessage(err, 'Error al guardar los cambios'));
     } finally {
       setSubmitting(false);
     }
@@ -322,6 +351,66 @@ const EditarAvisoModal = ({ aviso, orgId, userId, onClose, onSaved }: Props) => 
                         </option>
                       ))}
                     </select>
+                  )}
+                />
+              </div>
+            </div>
+          </Section>
+
+          {/* Trabajo realizado + Materiales — el binomio diario del técnico */}
+          <Section
+            title="Trabajo realizado y materiales"
+            open={openSections.ejecucion}
+            onToggle={() => toggle('ejecucion')}
+          >
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="trabajo_realizado"
+                  className="block text-xs font-semibold text-[var(--color-text-soft)] mb-1.5"
+                >
+                  Trabajo realizado
+                  <span className="text-[10px] font-normal text-[var(--color-text-mute)] ml-2">
+                    Qué se ha hecho en la intervención
+                  </span>
+                </label>
+                <Controller
+                  name="trabajo_realizado"
+                  control={control}
+                  render={({ field }) => (
+                    <textarea
+                      id="trabajo_realizado"
+                      value={field.value ?? ''}
+                      onChange={(e) => field.onChange(e.target.value || null)}
+                      rows={4}
+                      placeholder="Ej: Cambio de filtro, recarga de gas, ajuste de presión."
+                      className="w-full px-3 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm focus-ring focus:border-[var(--color-brand-400)] outline-none resize-y"
+                    />
+                  )}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="materiales_usados"
+                  className="block text-xs font-semibold text-[var(--color-text-soft)] mb-1.5"
+                >
+                  Materiales utilizados
+                  <span className="text-[10px] font-normal text-[var(--color-text-mute)] ml-2">
+                    Para tener constancia (la facturación va en Líneas)
+                  </span>
+                </label>
+                <Controller
+                  name="materiales_usados"
+                  control={control}
+                  render={({ field }) => (
+                    <textarea
+                      id="materiales_usados"
+                      value={field.value ?? ''}
+                      onChange={(e) => field.onChange(e.target.value || null)}
+                      rows={4}
+                      placeholder="Ej: 1× filtro Daikin DX-203, 250g refrigerante R-410A, 2m manguera 3/8."
+                      className="w-full px-3 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm focus-ring focus:border-[var(--color-brand-400)] outline-none resize-y"
+                    />
                   )}
                 />
               </div>

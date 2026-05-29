@@ -142,6 +142,8 @@ const EDIT_FIELD_LABELS: Record<string, string> = {
   poblacion_servicio: 'población',
   cp_servicio: 'código postal',
   observaciones_internas: 'observaciones internas',
+  trabajo_realizado: 'trabajo realizado',
+  materiales_usados: 'materiales utilizados',
 };
 
 /**
