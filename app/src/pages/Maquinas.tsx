@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,7 +7,12 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Upload,
 } from 'lucide-react';
+
+const ImportarMaquinasModal = lazy(
+  () => import('../modules/maquinas/import/ImportarMaquinasModal'),
+);
 import { useAuthStore } from '../store/authStore';
 import { listMaquinas, type MaquinaWithCliente } from '../lib/db/maquinas';
 import type { Maquina } from '../types/database';
@@ -43,6 +48,7 @@ const Maquinas = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Maquina | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -119,6 +125,16 @@ const Maquinas = () => {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Recargar</span>
           </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--color-border-2)] bg-[var(--color-surface)] text-sm font-semibold hover:bg-[var(--color-cream-2)] focus-ring"
+            >
+              <Upload className="w-4 h-4" strokeWidth={2.5} />
+              Importar
+            </button>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -246,6 +262,19 @@ const Maquinas = () => {
         onSaved={handleSaved}
         onError={(msg) => pushToast('error', msg)}
       />
+
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportarMaquinasModal
+            open={importOpen}
+            onClose={() => setImportOpen(false)}
+            onImported={(count) => {
+              pushToast('success', `${count} máquina${count === 1 ? '' : 's'} importada${count === 1 ? '' : 's'}.`);
+              void fetchData();
+            }}
+          />
+        </Suspense>
+      )}
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
