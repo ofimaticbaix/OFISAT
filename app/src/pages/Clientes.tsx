@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
 import {
   AlertCircle,
   ChevronLeft,
@@ -7,7 +8,12 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Upload,
 } from 'lucide-react';
+
+const ImportarClientesModal = lazy(
+  () => import('../modules/clientes/import/ImportarClientesModal'),
+);
 import { useAuthStore } from '../store/authStore';
 import { archiveCliente, listClientes } from '../lib/db/clientes';
 import type { Cliente } from '../types/database';
@@ -51,6 +57,7 @@ const Clientes = () => {
   // ── Modal / toast ─────────────────────────────────────────────
   const [formOpen, setFormOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Cliente | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const pushToast = useCallback(
@@ -165,14 +172,24 @@ const Clientes = () => {
           </p>
         </div>
         {canCreate ? (
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 brand-gradient text-white font-semibold px-5 py-2.5 rounded-xl shadow-sm hover:opacity-95 transition-opacity focus-ring"
-          >
-            <Plus className="w-4 h-4" strokeWidth={2.5} />
-            Nuevo cliente
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--color-border-2)] bg-[var(--color-surface)] text-sm font-semibold hover:bg-[var(--color-cream-2)] focus-ring"
+            >
+              <Upload className="w-4 h-4" strokeWidth={2.5} />
+              Importar
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="inline-flex items-center gap-2 brand-gradient text-white font-semibold px-5 py-2.5 rounded-xl shadow-sm hover:opacity-95 transition-opacity focus-ring"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.5} />
+              Nuevo cliente
+            </button>
+          </div>
         ) : null}
       </header>
 
@@ -285,6 +302,20 @@ const Clientes = () => {
         onSaved={handleSaved}
         onError={(msg) => pushToast('error', msg)}
       />
+
+      {/* Modal de importación (lazy-loaded) */}
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportarClientesModal
+            open={importOpen}
+            onClose={() => setImportOpen(false)}
+            onImported={(count) => {
+              pushToast('success', `${count} cliente${count === 1 ? '' : 's'} importado${count === 1 ? '' : 's'}.`);
+              void fetchData();
+            }}
+          />
+        </Suspense>
+      )}
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
