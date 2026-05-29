@@ -123,6 +123,53 @@ export const updateAviso = async (id: string, patch: Partial<Aviso>) => {
   return data as Aviso;
 };
 
+// Mapa campo→etiqueta legible para el log de auditoría.
+// Solo incluye los campos editables vía EditarAvisoModal: los cambios
+// de estado / técnico / posponer ya tienen su propio evento.
+const EDIT_FIELD_LABELS: Record<string, string> = {
+  descripcion: 'descripción',
+  tipo: 'tipo',
+  modalidad: 'modalidad',
+  prioridad: 'prioridad',
+  marca: 'marca',
+  modelo: 'modelo',
+  numero_serie: 'nº serie',
+  fecha_prevista: 'fecha prevista',
+  direccion_servicio: 'dirección',
+  poblacion_servicio: 'población',
+  cp_servicio: 'código postal',
+  observaciones_internas: 'observaciones internas',
+};
+
+/**
+ * Registra un evento de auditoría tipo 'comentario' con los campos
+ * que han cambiado en una edición de aviso. Si la lista está vacía
+ * (no hubo cambios reales), no inserta nada.
+ *
+ * Usamos tipo='comentario' porque aviso_eventos.tipo es un check
+ * limitado y este tipo ya se muestra en el timeline (no necesitamos
+ * migración de schema). El prefijo "Aviso editado:" lo distingue
+ * visualmente del resto de comentarios.
+ */
+export const logAvisoEditado = async (
+  avisoId: string,
+  orgId: string,
+  userId: string,
+  changedFields: string[]
+): Promise<void> => {
+  if (changedFields.length === 0) return;
+  const labels = changedFields.map((f) => EDIT_FIELD_LABELS[f] ?? f);
+  const mensaje = `Aviso editado: ${labels.join(', ')}.`;
+  await supabase.from('aviso_eventos').insert({
+    aviso_id: avisoId,
+    org_id: orgId,
+    tipo: 'comentario',
+    mensaje,
+    usuario_id: userId,
+    metadata: { campos: changedFields },
+  });
+};
+
 export const changeEstadoAviso = async (
   id: string,
   estado: AvisoEstado,

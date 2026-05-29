@@ -13,6 +13,7 @@ import {
   Loader2,
   MessageSquarePlus,
   CalendarClock,
+  Pencil,
 } from 'lucide-react';
 import {
   getAviso,
@@ -40,6 +41,7 @@ import AsignarTecnicoModal from '../modules/avisos/AsignarTecnicoModal';
 import CompletarAvisoModal from '../modules/avisos/CompletarAvisoModal';
 import ComentarioModal from '../modules/avisos/ComentarioModal';
 import PosponerVisitaModal from '../modules/avisos/PosponerVisitaModal';
+import EditarAvisoModal from '../modules/avisos/EditarAvisoModal';
 import { useAuthStore } from '../store/authStore';
 
 const tipoOpts: { value: AvisoTipo; label: string }[] = [
@@ -84,6 +86,7 @@ const AvisoDetalle = () => {
   const [completarOpen, setCompletarOpen] = useState(false);
   const [comentarioOpen, setComentarioOpen] = useState(false);
   const [posponerOpen, setPosponerOpen] = useState(false);
+  const [editarOpen, setEditarOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -292,6 +295,22 @@ const AvisoDetalle = () => {
         </div>
 
         <div className="flex items-center gap-2 relative">
+          {/* Editar: solo si el aviso aún está en flujo (no finalizado).
+              Una vez completado/facturado/cancelado el aviso está congelado
+              y abrir el formulario sería ambiguo (¿reabrir? ¿corregir datos
+              históricos?). Mantener simple: bloqueado. */}
+          {aviso.estado !== 'completado' &&
+            aviso.estado !== 'facturado' &&
+            aviso.estado !== 'cancelado' && (
+              <button
+                type="button"
+                onClick={() => setEditarOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-cream-2)] text-sm font-semibold focus-ring"
+              >
+                <Pencil className="w-4 h-4" />
+                <span className="hidden sm:inline">Editar</span>
+              </button>
+            )}
           <button
             type="button"
             ref={menuButtonRef}
@@ -668,6 +687,26 @@ const AvisoDetalle = () => {
         fechaActual={aviso.fecha_prevista}
         onConfirm={confirmarPosponer}
       />
+
+      {/* Mount sólo cuando está abierto y hay sesión activa: cada apertura
+          es una instancia fresca, sin sincronización de form state.
+          Tras guardar refetcheamos vía load() en vez de hacer merge
+          superficial — updateAviso devuelve la fila sin joins, lo que
+          pisaría relaciones como `cliente`, `tecnico_principal` o
+          `maquina` si las hubiera modificado otra sesión en paralelo. */}
+      {editarOpen && profile && organization && (
+        <EditarAvisoModal
+          key={aviso.id}
+          aviso={aviso}
+          orgId={organization.id}
+          userId={profile.id}
+          onClose={() => setEditarOpen(false)}
+          onSaved={() => {
+            setEditarOpen(false);
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 };
