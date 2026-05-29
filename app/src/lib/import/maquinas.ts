@@ -58,7 +58,11 @@ export const REQUIRED_FIELDS: MaquinaField[] = [
 
 // ── Auto-detect aliases ──────────────────────────────────────
 const FIELD_ALIASES: Record<MaquinaField, readonly string[]> = {
-  cliente_match: ['cliente', 'clientes', 'razonsocial', 'razon', 'empresa', 'titular', 'propietario'],
+  cliente_match: [
+    'cliente', 'clientes', 'razonsocial', 'razon', 'nombrefiscal',
+    'denominacion', 'empresa', 'titular', 'propietario', 'fiscalname',
+    'cif', 'nif', 'idfiscal',
+  ],
   marca: ['marca', 'brand', 'fabricante', 'maker', 'manufacturer'],
   modelo: ['modelo', 'model', 'tipo'],
   numero_serie: ['numeroserie', 'numserie', 'nserie', 'serial', 'serialnumber', 'sn'],
@@ -116,19 +120,38 @@ export interface ClienteIndex {
   byCif: Map<string, { id: string; razon_social: string }>;  // CIF normalizado → cliente
 }
 
+/**
+ * Carga TODOS los clientes activos de la org y construye índices por
+ * razón social normalizada y por CIF.
+ *
+ * Pagina en batches de 1000 para soportar orgs grandes sin truncar
+ * silenciosamente (límite real: 50000, suficiente para todos los
+ * planes razonables).
+ */
 export const loadClientesIndex = async (orgId: string): Promise<ClienteIndex> => {
-  const { data, error } = await supabase
-    .from('clientes')
-    .select('id, razon_social, cif')
-    .eq('org_id', orgId)
-    .limit(5000);
-  if (error) throw error;
+  const PAGE = 1000;
+  const HARD_CAP = 50_000;
   const byNorm = new Map<string, { id: string; razon_social: string }>();
   const byCif = new Map<string, { id: string; razon_social: string }>();
-  for (const c of (data ?? []) as Array<{ id: string; razon_social: string; cif: string | null }>) {
-    const entry = { id: c.id, razon_social: c.razon_social };
-    byNorm.set(normalize(c.razon_social), entry);
-    if (c.cif) byCif.set(normalize(c.cif), entry);
+
+  let from = 0;
+  while (from < HARD_CAP) {
+    const { data, error } = await supabase
+      .from('clientes')
+      .select('id, razon_social, cif')
+      .eq('org_id', orgId)
+      .eq('archivado', false) // no matchear clientes archivados
+      .order('razon_social')
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    const batch = (data ?? []) as Array<{ id: string; razon_social: string; cif: string | null }>;
+    for (const c of batch) {
+      const entry = { id: c.id, razon_social: c.razon_social };
+      byNorm.set(normalize(c.razon_social), entry);
+      if (c.cif) byCif.set(normalize(c.cif), entry);
+    }
+    if (batch.length < PAGE) break;
+    from += PAGE;
   }
   return { byNorm, byCif };
 };
